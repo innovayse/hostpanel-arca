@@ -1,3 +1,115 @@
 # Hostpanel ArCa plugin
 
-Card payments through the ArCa vPOS hosted payment page, as an external payment plugin for Hostpanel. Published and owned by Innovayse.
+Published and owned by Innovayse. Card payments through the hosted payment page of an ArCa vPOS gateway, as an external
+payment plugin for [Hostpanel](https://github.com/innovayse/hostpanel). One plugin serves every bank that runs the ArCa
+gateway: the bank preset, the test and live gateway addresses, the merchant user name and the password are settings. The
+payer is sent to the bank's page, pays there and returns to the invoice; the plugin never sees a card number.
+
+It is built only against the published [`Hostpanel.Sdk`](https://www.nuget.org/packages/Hostpanel.Sdk) package (pinned to
+3.5.0) and installed into Hostpanel as a signed package. The manifest's `sdkVersion` of `1.0` is the contract level the host
+checks, not the version of the package.
+
+## Settings
+
+| Key | Kind | Required | Meaning |
+|---|---|---|---|
+| `bank` | select | yes, default `arca` | `arca` for the ArCa processing center, `custom` for a bank that gave you its own gateway address. |
+| `testMode` | boolean | no, default on | On calls the test gateway, off the live one. An unset switch means test, so a half-configured plugin moves no real money. |
+| `testBaseUrl` | url | for `custom` | The test gateway origin, for example `https://test-gateway.example.am`: scheme, host and optional port, no path. For a listed bank, leave empty to use the preset. A saved address wins over the preset. |
+| `liveBaseUrl` | url | for `custom` | The live gateway origin, same rules. |
+| `username` | text | yes | The merchant API login the bank issued. |
+| `password` | secret | yes | The merchant API password. Stored encrypted, never shown again. |
+| `currency` | select | no, default `051` | `051` AMD, `840` USD, `978` EUR, `643` RUB. The plugin charges in this one currency only. |
+| `language` | select | no, default `hy` | The page language when the payer's language is not Armenian, Russian or English. |
+
+Every gateway address must be an https origin without a user name, password, path, query or fragment. The merchant password
+is posted to it, so anything else is refused before a request exists.
+
+### Banks
+
+A preset exists only for a gateway whose test and live addresses are confirmed, because the merchant password is posted to
+whatever address a preset names. Today that is the ArCa processing center (`https://ipaytest.arca.am:8445` and
+`https://ipay.arca.am`). A bank that runs its own gateway of the same protocol, for example ACBA, Ardshinbank, Converse Bank,
+Evocabank or Armeconombank, is configured with `custom` and the addresses the bank gives you. Adding a preset is one value in
+`ArcaBank` and one pair of addresses in `ArcaBankPresets`, with a test.
+
+## How it maps to the gateway
+
+| Host contract | Gateway operation | Notes |
+|---|---|---|
+| `CreatePaymentAsync` | `register.do` | One-stage order. The amount is in minor units, the currency an ISO numeric code. The payment page address must be on the configured gateway host and port, or the payer is not sent to it. The return address must be absolute https. |
+| `GetStatusAsync` | `getOrderStatusExtended.do` | The only thing that decides an invoice is paid. Order status 2 (deposited) is paid when the answer also carries an amount and a currency, which the host checks against the invoice. 3 (reversed), 4 (refunded) and 6 (declined) are declined. 0, 1, 5 and any unknown number are pending. An unknown order id (error code 6, or 9500 with an HTTP failure status) is declined. Any other error code throws, so a reconciler retries instead of reading a refusal as unpaid. |
+| `RefundAsync(RefundInstruction)` | `refund.do` | The gateway has no idempotency key, so the order is read first and the refund is skipped, answering the order id, when the refunded total is at least `AlreadyRefundedMinor + AmountMinor`. Otherwise it is sent, so a smaller second partial refund goes through and only a retry is skipped. A status that cannot be read throws and nothing is refunded. |
+| `CancelPaymentAsync` | `reverse.do` | The order is read first. Registered, held or in 3-D Secure is reversed. Already reversed answers `AlreadyCancelled`. Deposited, refunded, declined or unknown answers `NotCancellable`. A refused reversal is followed by one more status read, so a repeat never fails. |
+
+Failures surface as one internal exception type with a kind (gateway, transport, unauthorized) and the gateway error code.
+The gateway's own message text and the credentials are never logged or put in a message. A redirect, or an answer that came
+from another address than the one posted to, is refused, because every call carries the credentials in its body.
+
+## Assumptions to verify in the sandbox
+
+The flow follows the common ArCa REST protocol and has been tested only against canned answers. Confirm with the bank's test
+credentials before going live:
+
+1. The test and live addresses of the ArCa preset, and, for a `custom` bank, that the REST path `/payment/rest/` is the one
+   the bank serves.
+2. `register.do` answers `orderId` and `formUrl`, with no `errorCode` on success, and the payment page is on the same host and
+   port as the gateway. A bank that serves its page from another host needs that host allowed explicitly.
+3. `getOrderStatusExtended.do` answers `amount` (order amount in minor units), `currency`, `authRefNum`, and the
+   `paymentAmountInfo` block with `depositedAmount` and `refundedAmount`. When the block has no deposited amount the order
+   amount stands in for a deposited order.
+4. `refund.do` and `reverse.do` answer `errorCode` `0` on success. An answer with no error code is treated as a refusal.
+5. `reverse.do` is accepted for an order that is registered, held or in 3-D Secure, and refused for one that is already paid.
+6. A failure may arrive as `{"message":"text","code":"9500"}` with an HTTP failure status; the code is read from `code` when
+   `errorCode` is absent.
+7. Two-stage payments and stored cards are out of scope for 1.0.
+
+## Install
+
+1. Download the signed zip and its `.sha256` file from the release, and check it: `sha256sum -c hostpanel-arca-<version>.zip.sha256`.
+2. Add the public key of the release to the host: `PluginSigning__OperatorKeys__0__KeyId` and
+   `PluginSigning__OperatorKeys__0__PublicKey`. A package signed with an unknown key is refused with `PLUGIN_SIGNATURE_KEY_UNKNOWN`.
+3. In Hostpanel open Settings, Plugin Manager, Install Plugin and upload the zip. Restart from the banner.
+4. Open Integrations, the ArCa vPOS card, fill in the settings, keep test mode on first, save and enable.
+
+## Development
+
+```bash
+dotnet restore Innovayse.Hostpanel.Plugins.Arca.sln
+dotnet build Innovayse.Hostpanel.Plugins.Arca.sln -c Release
+dotnet test Innovayse.Hostpanel.Plugins.Arca.sln -c Release
+```
+
+The tests run against a fake HTTP handler that answers canned gateway JSON, so they need no network and no credentials.
+They cover the request fields, the status mapping, refunds and their retries, cancellation, the settings, what a failure
+reveals, the layer rules, and that `plugin.json` names the entry point and declares exactly the settings the code reads, with
+texts in English, Russian and Armenian.
+
+```
+src/Innovayse.Hostpanel.Plugins.Arca/
+  Domain/            currencies, languages, bank presets, address rules, order value types, enums
+  Application/       ArcaPaymentGateway (the entry point), ArcaStatusMapper, Interfaces/IArcaApi (the port)
+  Infrastructure/    ArcaApiClient, endpoints, Configuration/, Exceptions/, Json/
+  plugin.json        the manifest shipped in the package
+  assets/icon.svg    the plugin icon named by "icon" in plugin.json
+screenshots/arca-cover.webp   the cover image the marketplace shows (WebP, at most 2 MiB), shipped in the package with the other screenshots
+design/                       the editable SVG source of every image in screenshots/ (not packaged)
+tests/Innovayse.Hostpanel.Plugins.Arca.Tests/   mirrors src/, plus Architecture/ and Support/
+rules/                                          the house rules for this repository (start with rules/README.md)
+```
+
+See `CONTRIBUTING.md` and `rules/`.
+
+## Signing and release
+
+The package is signed with an Ed25519 key that belongs to Innovayse; the private key exists only as a secret of the protected
+`release` environment of this repository. A release is made by a maintainer as described in `rules/plugin.md`: raise
+`<Version>` in the project file and `version` in `plugin.json` to the same number, add a `## [X.Y.Z]` section to
+`CHANGELOG.md`, merge to `main` once `ci.yml` is green, then push the tag `vX.Y.Z`. `release.yml` builds, tests, waits for a
+reviewer to approve the `release` environment, signs the package folder, attaches the zip and its SHA-256 to a GitHub release
+and uploads the same zip to the plugin marketplace. The environment secrets and variables it needs are listed at the top of
+`.github/workflows/release.yml`; the plugin id `arca` must exist under the official publisher first.
+
+## License
+
+Proprietary. Copyright (c) 2026 Innovayse. All rights reserved. See `LICENSE`.

@@ -1,0 +1,188 @@
+{
+  "manifestVersion": 2,
+  "id": "arca",
+  "name": "ArCa vPOS",
+  "version": "1.0.0",
+  "author": "Innovayse",
+  "description": "Card payments through the ArCa vPOS hosted payment page of the Armenian member banks, with refunds and cancellation.",
+  "type": "Payment",
+  "category": "Payment Gateways",
+  "color": "#1f4e8c",
+  "tags": ["payments", "cards", "armenia", "bank"],
+  "icon": "assets/icon.svg",
+  "entryPoint": "Innovayse.Hostpanel.Plugins.Arca.Application.ArcaPaymentGateway",
+  "sdkVersion": "1.0",
+  "license": "Proprietary",
+  "minHostVersion": "0.4.0",
+  "permissions": [],
+  "documentationUrl": "https://github.com/innovayse/hostpanel-arca#readme",
+  "supportUrl": "https://github.com/innovayse/hostpanel-arca/issues",
+  "showInIntegrations": true,
+  "integrationsCategory": "Payment Gateways",
+  "externalOrigins": [
+    "https://ipaytest.arca.am:8445",
+    "https://ipay.arca.am"
+  ],
+  "settings": [
+    {
+      "key": "bank",
+      "label": "settings.bank.label",
+      "type": "select",
+      "required": true,
+      "default": "arca",
+      "description": "settings.bank.description",
+      "options": [
+        { "value": "arca", "label": "settings.bank.arca" },
+        { "value": "custom", "label": "settings.bank.custom" }
+      ]
+    },
+    {
+      "key": "testMode",
+      "label": "settings.testMode.label",
+      "type": "boolean",
+      "required": false,
+      "default": "true",
+      "description": "settings.testMode.description"
+    },
+    {
+      "key": "testBaseUrl",
+      "label": "settings.testBaseUrl.label",
+      "type": "url",
+      "required": false,
+      "description": "settings.testBaseUrl.description",
+      "placeholder": "https://test-gateway.example.am"
+    },
+    {
+      "key": "liveBaseUrl",
+      "label": "settings.liveBaseUrl.label",
+      "type": "url",
+      "required": false,
+      "description": "settings.liveBaseUrl.description",
+      "placeholder": "https://gateway.example.am"
+    },
+    {
+      "key": "username",
+      "label": "settings.username.label",
+      "type": "text",
+      "required": true,
+      "description": "settings.username.description"
+    },
+    {
+      "key": "password",
+      "label": "settings.password.label",
+      "type": "secret",
+      "required": true,
+      "description": "settings.password.description"
+    },
+    {
+      "key": "currency",
+      "label": "settings.currency.label",
+      "type": "select",
+      "required": false,
+      "default": "051",
+      "description": "settings.currency.description",
+      "options": [
+        { "value": "051", "label": "settings.currency.051" },
+        { "value": "840", "label": "settings.currency.840" },
+        { "value": "978", "label": "settings.currency.978" },
+        { "value": "643", "label": "settings.currency.643" }
+      ]
+    },
+    {
+      "key": "language",
+      "label": "settings.language.label",
+      "type": "select",
+      "required": false,
+      "default": "hy",
+      "description": "settings.language.description",
+      "options": [
+        { "value": "hy", "label": "settings.language.hy" },
+        { "value": "ru", "label": "settings.language.ru" },
+        { "value": "en", "label": "settings.language.en" }
+      ]
+    }
+  ],
+  "locales": {
+    "en": {
+      "settings.bank.label": "Bank",
+      "settings.bank.description": "The gateway the merchant account belongs to. Choose Custom address for a bank that gave you its own gateway address, and fill in the base addresses below.",
+      "settings.bank.arca": "ArCa processing center",
+      "settings.bank.custom": "Custom address",
+      "settings.testMode.label": "Test mode",
+      "settings.testMode.description": "Send requests to the test gateway. Switch off only when the bank has activated your live merchant account.",
+      "settings.testBaseUrl.label": "Test gateway address",
+      "settings.testBaseUrl.description": "Required for a custom address. For a listed bank, leave it empty to use the bank's address. The scheme and host only, for example https://test-gateway.example.am, without a path.",
+      "settings.liveBaseUrl.label": "Live gateway address",
+      "settings.liveBaseUrl.description": "Required for a custom address. For a listed bank, leave it empty to use the bank's address. The scheme and host only, for example https://gateway.example.am, without a path.",
+      "settings.username.label": "API username",
+      "settings.username.description": "The merchant API login the bank issued for the gateway.",
+      "settings.password.label": "API password",
+      "settings.password.description": "The password of the same merchant API account. Stored encrypted and never shown again.",
+      "settings.currency.label": "Currency",
+      "settings.currency.description": "The one currency this merchant account charges in. Invoices in any other currency are not offered this method.",
+      "settings.currency.051": "AMD, Armenian dram",
+      "settings.currency.840": "USD, US dollar",
+      "settings.currency.978": "EUR, euro",
+      "settings.currency.643": "RUB, Russian ruble",
+      "settings.language.label": "Payment page language",
+      "settings.language.description": "The language of the bank's payment page when the payer's language is not one of these.",
+      "settings.language.hy": "Armenian",
+      "settings.language.ru": "Russian",
+      "settings.language.en": "English"
+    },
+    "ru": {
+      "settings.bank.label": "Банк",
+      "settings.bank.description": "Шлюз, к которому относится мерчант-аккаунт. Выберите «Свой адрес», если банк выдал собственный адрес шлюза, и заполните базовые адреса ниже.",
+      "settings.bank.arca": "Процессинговый центр ArCa",
+      "settings.bank.custom": "Свой адрес",
+      "settings.testMode.label": "Тестовый режим",
+      "settings.testMode.description": "Отправлять запросы на тестовый шлюз. Выключайте только после того, как банк активировал боевой мерчант-аккаунт.",
+      "settings.testBaseUrl.label": "Адрес тестового шлюза",
+      "settings.testBaseUrl.description": "Обязателен для своего адреса. Для банка из списка оставьте пустым, чтобы использовать адрес банка. Только схема и хост, например https://test-gateway.example.am, без пути.",
+      "settings.liveBaseUrl.label": "Адрес боевого шлюза",
+      "settings.liveBaseUrl.description": "Обязателен для своего адреса. Для банка из списка оставьте пустым, чтобы использовать адрес банка. Только схема и хост, например https://gateway.example.am, без пути.",
+      "settings.username.label": "Логин API",
+      "settings.username.description": "Логин мерчант-аккаунта API, выданный банком для шлюза.",
+      "settings.password.label": "Пароль API",
+      "settings.password.description": "Пароль того же мерчант-аккаунта API. Хранится в зашифрованном виде и больше не показывается.",
+      "settings.currency.label": "Валюта",
+      "settings.currency.description": "Единственная валюта, в которой этот мерчант-аккаунт принимает платежи. Счета в другой валюте этот способ не получают.",
+      "settings.currency.051": "AMD, армянский драм",
+      "settings.currency.840": "USD, доллар США",
+      "settings.currency.978": "EUR, евро",
+      "settings.currency.643": "RUB, российский рубль",
+      "settings.language.label": "Язык страницы оплаты",
+      "settings.language.description": "Язык платёжной страницы банка, если язык плательщика не входит в этот список.",
+      "settings.language.hy": "Армянский",
+      "settings.language.ru": "Русский",
+      "settings.language.en": "Английский"
+    },
+    "hy": {
+      "settings.bank.label": "Բանկ",
+      "settings.bank.description": "Այն դարպասը, որին պատկանում է առևտրական հաշիվը։ Ընտրեք «Սեփական հասցե», եթե բանկը ձեզ տվել է իր դարպասի հասցեն, և լրացրեք ստորև նշված հիմնական հասցեները։",
+      "settings.bank.arca": "ԱրՔա մշակման կենտրոն",
+      "settings.bank.custom": "Սեփական հասցե",
+      "settings.testMode.label": "Փորձնական ռեժիմ",
+      "settings.testMode.description": "Հարցումները ուղարկել փորձնական դարպաս։ Անջատեք միայն այն բանից հետո, երբ բանկը ակտիվացրել է ձեր իրական առևտրական հաշիվը։",
+      "settings.testBaseUrl.label": "Փորձնական դարպասի հասցե",
+      "settings.testBaseUrl.description": "Պարտադիր է սեփական հասցեի դեպքում։ Ցանկից բանկի համար թողեք դատարկ՝ բանկի հասցեն օգտագործելու համար։ Միայն սխեման և հոսթը, օրինակ՝ https://test-gateway.example.am, առանց ճանապարհի։",
+      "settings.liveBaseUrl.label": "Իրական դարպասի հասցե",
+      "settings.liveBaseUrl.description": "Պարտադիր է սեփական հասցեի դեպքում։ Ցանկից բանկի համար թողեք դատարկ՝ բանկի հասցեն օգտագործելու համար։ Միայն սխեման և հոսթը, օրինակ՝ https://gateway.example.am, առանց ճանապարհի։",
+      "settings.username.label": "API մուտքանուն",
+      "settings.username.description": "Բանկի կողմից դարպասի համար տրված առևտրական API հաշվի մուտքանունը։",
+      "settings.password.label": "API գաղտնաբառ",
+      "settings.password.description": "Նույն առևտրական API հաշվի գաղտնաբառը։ Պահվում է գաղտնագրված և այլևս չի ցուցադրվում։",
+      "settings.currency.label": "Արժույթ",
+      "settings.currency.description": "Միակ արժույթը, որով այս առևտրական հաշիվը վճարում է ընդունում։ Այլ արժույթով հաշիվներին այս եղանակը չի առաջարկվում։",
+      "settings.currency.051": "AMD, հայկական դրամ",
+      "settings.currency.840": "USD, ԱՄՆ դոլար",
+      "settings.currency.978": "EUR, եվրո",
+      "settings.currency.643": "RUB, ռուսական ռուբլի",
+      "settings.language.label": "Վճարման էջի լեզու",
+      "settings.language.description": "Բանկի վճարման էջի լեզուն, երբ վճարողի լեզուն այս ցանկում չէ։",
+      "settings.language.hy": "Հայերեն",
+      "settings.language.ru": "Ռուսերեն",
+      "settings.language.en": "Անգլերեն"
+    }
+  }
+}

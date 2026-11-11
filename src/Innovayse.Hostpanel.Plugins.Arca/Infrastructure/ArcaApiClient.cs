@@ -1,0 +1,317 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using Innovayse.Hostpanel.Plugins.Arca.Application.Interfaces;
+using Innovayse.Hostpanel.Plugins.Arca.Domain;
+using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
+using Innovayse.Hostpanel.Plugins.Arca.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.Arca.Infrastructure.Exceptions;
+using Innovayse.Hostpanel.Plugins.Arca.Infrastructure.Json;
+using Microsoft.Extensions.Logging;
+
+namespace Innovayse.Hostpanel.Plugins.Arca.Infrastructure;
+
+/// <summary>
+/// Low-level HTTP client for an ArCa gateway's merchant REST API. Every operation is a form-encoded POST that carries
+/// the merchant credentials; answers are read leniently (see <see cref="ArcaJson"/>) and a failure body is read the
+/// same way as a success body, because a gateway may answer a refusal with an HTTP failure status.
+/// </summary>
+internal sealed class ArcaApiClient : IArcaApi
+{
+    /// <summary>The longest description the gateway accepts, in UTF-16 code units; a longer text is cut rather than refused.</summary>
+    private const int MaxDescriptionLength = 99;
+
+    /// <summary>The lowest HTTP status that is a redirect.</summary>
+    private const int RedirectStatusMin = 300;
+
+    /// <summary>The highest HTTP status that is a redirect.</summary>
+    private const int RedirectStatusMax = 399;
+
+    /// <summary>Characters the gateway's request encoding cannot carry, which are removed from descriptions.</summary>
+    private static readonly char[] ForbiddenDescriptionChars = ['%', '+', '\r', '\n'];
+
+    /// <summary>HTTP client used for every request.</summary>
+    private readonly HttpClient _http;
+
+    /// <summary>Gateway address and merchant credentials.</summary>
+    private readonly ArcaClientOptions _options;
+
+    /// <summary>Structured logger; credentials are never logged.</summary>
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes the client.</summary>
+    /// <param name="http">HTTP client used for every request.</param>
+    /// <param name="options">Gateway address and merchant credentials.</param>
+    /// <param name="logger">Structured logger; credentials are never logged.</param>
+    public ArcaApiClient(HttpClient http, ArcaClientOptions options, ILogger logger)
+    {
+        _http = http;
+        _options = options;
+        _logger = logger;
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The gateway refused the order, answered something unreadable, or named a payment page that is not on the configured gateway.</exception>
+    public async Task<ArcaRegisteredOrder> RegisterAsync(ArcaOrderRegistration registration, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.OrderNumber] = registration.OrderNumber;
+        fields[ArcaFields.Amount] = registration.AmountMinor.ToString(CultureInfo.InvariantCulture);
+        fields[ArcaFields.Currency] = ArcaCurrencies.ToNumeric(registration.Currency);
+        fields[ArcaFields.ReturnUrl] = registration.ReturnUrl;
+        fields[ArcaFields.Language] = ArcaLanguages.ToWire(registration.Language);
+
+        var description = SanitizeDescription(registration.Description);
+        if (description is not null)
+        {
+            fields[ArcaFields.Description] = description;
+        }
+
+        using var doc = await PostAsync(ArcaEndpoints.Register, fields, ct);
+        var root = doc.RootElement;
+
+        // A successful registration may carry no error code at all, so only a code that is present and not success refuses.
+        ThrowOnError(root, ArcaEndpoints.Register);
+
+        var orderId = ArcaJson.GetString(root, ArcaFields.OrderId);
+        var formUrl = ArcaJson.GetString(root, ArcaFields.FormUrl);
+        if (orderId is null || formUrl is null)
+        {
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport, $"{ArcaEndpoints.Register}: the answer carried no order id or payment page address.");
+        }
+
+        // The payer is redirected to this address, so an answer that points anywhere but the configured gateway is
+        // refused here instead of sending the payer to a foreign page.
+        if (!ArcaGatewayUrl.IsOnGateway(_options.Gateway, formUrl))
+        {
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport,
+                $"{ArcaEndpoints.Register}: the payment page address is not on the configured gateway.");
+        }
+
+        _logger.LogInformation(
+            "Arca order registered: merchant order number {OrderNumber} -> gateway order {GatewayOrderId}",
+            registration.OrderNumber,
+            orderId);
+        return new ArcaRegisteredOrder(orderId, formUrl);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The call failed on the transport, the credentials were rejected, or the answer was unreadable.</exception>
+    public async Task<ArcaOrderStatus> GetOrderStatusAsync(string orderId, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.OrderId] = orderId;
+
+        using var doc = await PostAsync(ArcaEndpoints.GetOrderStatusExtended, fields, ct);
+        var root = doc.RootElement;
+        var amounts = ArcaJson.GetObject(root, ArcaFields.PaymentAmountInfo);
+        return new ArcaOrderStatus(
+            ErrorCode: ReadErrorCode(root) ?? (int)ArcaErrorCode.Success,
+            OrderStatus: ArcaJson.GetInt(root, ArcaFields.OrderStatus),
+            AuthRefNum: ArcaJson.GetString(root, ArcaFields.AuthRefNum),
+            AmountMinor: ArcaJson.GetLong(root, ArcaFields.Amount),
+            DepositedMinor: ArcaJson.GetLong(amounts, ArcaFields.DepositedAmount),
+            RefundedMinor: ArcaJson.GetLong(amounts, ArcaFields.RefundedAmount),
+            Currency: ArcaJson.GetString(root, ArcaFields.Currency));
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The gateway refused the refund or the call failed.</exception>
+    public async Task RefundAsync(string orderId, long amountMinor, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.OrderId] = orderId;
+        fields[ArcaFields.Amount] = amountMinor.ToString(CultureInfo.InvariantCulture);
+
+        using var doc = await PostAsync(ArcaEndpoints.Refund, fields, ct);
+        RequireSuccess(doc.RootElement, ArcaEndpoints.Refund);
+        _logger.LogInformation(
+            "Arca refund accepted for gateway order {GatewayOrderId}, amount {AmountMinor}", orderId, amountMinor);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The gateway refused the reversal, for example because the order can no longer be reversed, or the call failed.</exception>
+    public async Task ReverseAsync(string orderId, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.OrderId] = orderId;
+
+        using var doc = await PostAsync(ArcaEndpoints.Reverse, fields, ct);
+        RequireSuccess(doc.RootElement, ArcaEndpoints.Reverse);
+        _logger.LogInformation("Arca reverse accepted for gateway order {GatewayOrderId}", orderId);
+    }
+
+    /// <summary>Removes the characters the gateway forbids and cuts the text to <see cref="MaxDescriptionLength"/> code units, never through a surrogate pair.</summary>
+    /// <param name="description">The raw description, possibly <see langword="null"/>.</param>
+    /// <returns>The cleaned text, or <see langword="null"/> when nothing is left.</returns>
+    internal static string? SanitizeDescription(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return null;
+        }
+
+        var cleaned = new string(description.Where(c => !char.IsControl(c) && !ForbiddenDescriptionChars.Contains(c)).ToArray()).Trim();
+        if (cleaned.Length == 0)
+        {
+            return null;
+        }
+
+        if (cleaned.Length <= MaxDescriptionLength)
+        {
+            return cleaned;
+        }
+
+        // A cut between the two halves of a surrogate pair would leave a lone half, which is not valid text; step
+        // back so the whole character is dropped instead.
+        var end = char.IsHighSurrogate(cleaned[MaxDescriptionLength - 1]) ? MaxDescriptionLength - 1 : MaxDescriptionLength;
+        return cleaned[..end];
+    }
+
+    /// <summary>Starts a request with the merchant credentials.</summary>
+    /// <returns>The fields, which the caller adds to.</returns>
+    private Dictionary<string, string> CredentialedFields()
+    {
+        return new Dictionary<string, string>
+        {
+            [ArcaFields.UserName] = _options.UserName,
+            [ArcaFields.Password] = _options.Password,
+        };
+    }
+
+    /// <summary>Reads the error code of an answer, whichever of the two names the gateway used.</summary>
+    /// <param name="root">The parsed answer.</param>
+    /// <returns>The code, or <see langword="null"/> when the answer carries neither field.</returns>
+    private static int? ReadErrorCode(JsonElement root)
+    {
+        return ArcaJson.GetInt(root, ArcaFields.ErrorCode) ?? ArcaJson.GetInt(root, ArcaFields.Code);
+    }
+
+    /// <summary>Throws when the answer carries an error code other than success.</summary>
+    /// <param name="root">The parsed answer.</param>
+    /// <param name="endpoint">The operation, for the message and the log.</param>
+    /// <exception cref="ArcaApiException">The answer names a failing error code.</exception>
+    private void ThrowOnError(JsonElement root, string endpoint)
+    {
+        var code = ReadErrorCode(root);
+        if (code is null || code == (int)ArcaErrorCode.Success)
+        {
+            return;
+        }
+
+        // Only the code is logged and reported: the gateway's own message text is a vendor response body.
+        _logger.LogWarning("Arca {Endpoint} answered error code {Code}", endpoint, code);
+        throw new ArcaApiException(
+            ArcaFailureKind.Gateway, $"{endpoint}: gateway error {code.Value.ToString(CultureInfo.InvariantCulture)}.", code);
+    }
+
+    /// <summary>Throws unless the answer states the success code, so an empty answer never counts as an accepted refund or reversal.</summary>
+    /// <param name="root">The parsed answer.</param>
+    /// <param name="endpoint">The operation, for the message and the log.</param>
+    /// <exception cref="ArcaApiException">The answer names a failing error code or carries none.</exception>
+    private void RequireSuccess(JsonElement root, string endpoint)
+    {
+        ThrowOnError(root, endpoint);
+        if (ReadErrorCode(root) is null)
+        {
+            throw new ArcaApiException(ArcaFailureKind.Gateway, $"{endpoint}: the answer carried no error code.");
+        }
+    }
+
+    /// <summary>
+    /// Refuses a redirect. Every call carries the merchant credentials in its body, and a redirect (HTTP 307 and 308
+    /// replay the body) would hand them to whatever address the answer names. The host owns the handler and may follow
+    /// redirects before this code sees the answer, so an answer that came from an address other than the one posted
+    /// to is refused too; the credentials were already sent then, and the log line is how an operator learns it.
+    /// </summary>
+    /// <param name="endpoint">The operation, for the message and the log.</param>
+    /// <param name="url">The address the request was posted to.</param>
+    /// <param name="response">The answer.</param>
+    /// <exception cref="ArcaApiException">The answer is a redirect, or came from another address than the request.</exception>
+    private void RefuseRedirect(string endpoint, string url, HttpResponseMessage response)
+    {
+        var status = (int)response.StatusCode;
+        if (status is >= RedirectStatusMin and <= RedirectStatusMax)
+        {
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport,
+                $"{endpoint}: the gateway answered with a redirect (HTTP {status}), which is refused for a call that carries credentials.");
+        }
+
+        var answeredFrom = response.RequestMessage?.RequestUri;
+        if (answeredFrom is not null && !string.Equals(answeredFrom.AbsoluteUri, new Uri(url).AbsoluteUri, StringComparison.Ordinal))
+        {
+            _logger.LogWarning("Arca {Endpoint} was redirected to another address; the answer is refused", endpoint);
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport,
+                $"{endpoint}: the request was redirected to another address, which is refused for a call that carries credentials.");
+        }
+    }
+
+    /// <summary>Posts form fields to an operation and parses the JSON answer.</summary>
+    /// <param name="endpoint">The operation name below the REST path.</param>
+    /// <param name="fields">The form fields to send.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The parsed answer; the caller owns its disposal.</returns>
+    /// <exception cref="ArcaApiException">
+    /// The request failed, timed out, was rejected for its credentials (HTTP 401), or the answer was not a JSON
+    /// object. A cancellation the caller asked for through <paramref name="ct"/> propagates unchanged.
+    /// </exception>
+    private async Task<JsonDocument> PostAsync(string endpoint, Dictionary<string, string> fields, CancellationToken ct)
+    {
+        var url = $"{_options.Gateway.GetLeftPart(UriPartial.Authority)}/{ArcaEndpoints.BasePath}/{endpoint}";
+        using var content = new FormUrlEncodedContent(fields);
+
+        try
+        {
+            using var response = await _http.PostAsync(url, content, ct);
+            RefuseRedirect(endpoint, url, response);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                throw new ArcaApiException(
+                    ArcaFailureKind.Unauthorized, $"{endpoint}: the gateway rejected the merchant credentials.");
+            }
+
+            // No EnsureSuccessStatusCode: a gateway may answer a business outcome, such as an unknown order id, with
+            // an HTTP failure status and a JSON body that names it. The body is the verdict when there is one.
+            var text = await response.Content.ReadAsStringAsync(ct);
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(text);
+            }
+            catch (JsonException ex)
+            {
+                throw new ArcaApiException(
+                    ArcaFailureKind.Transport,
+                    $"{endpoint}: gateway answer was not valid JSON (HTTP {(int)response.StatusCode}).",
+                    innerException: ex);
+            }
+
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                doc.Dispose();
+                throw new ArcaApiException(
+                    ArcaFailureKind.Transport,
+                    $"{endpoint}: gateway answer was not a JSON object (HTTP {(int)response.StatusCode}).");
+            }
+
+            return doc;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport, $"{endpoint}: request to the gateway failed.", innerException: ex);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            // The HTTP client's own timeout cancels the call without the caller asking; a cancellation
+            // the caller requested is left alone and propagates as such.
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport, $"{endpoint}: the request to the gateway timed out.", innerException: ex);
+        }
+    }
+}
