@@ -109,6 +109,10 @@ reviewer to approve the `release` environment, signs the package folder, attache
 and uploads the same zip to the plugin marketplace. The environment secrets and variables it needs are listed at the top of
 `.github/workflows/release.yml`; the plugin id `arca` must exist under the official publisher first.
 
+## Brand assets
+
+The ArCa name and logo belong to their owner and are used here only to identify the integration, unaltered. The logo is the one in the header of https://www.arca.am/. It is the plugin icon, on a white rounded square so the lime "a" keeps its contrast on a dark theme, and it sits on a white panel in the cover and the screenshots.
+
 ## License
 
 Proprietary. Copyright (c) 2026 Innovayse. All rights reserved. See `LICENSE`.

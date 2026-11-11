@@ -10,7 +10,7 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
-- The plugin icon, the cover and the screenshots now show the official ArCa logo from https://www.arca.am/ instead of a drawn placeholder, unaltered and on a white panel.
+- The plugin icon, the cover and the screenshots now show the official ArCa logo from https://www.arca.am/ instead of a drawn placeholder, unaltered. The icon sits on a white rounded square so the lime "a" keeps its contrast on a dark theme, and in the images the logo sits on a white panel.
 
 ## [1.0.0]
 
