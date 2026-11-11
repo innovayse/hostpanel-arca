@@ -41,7 +41,7 @@ Adding a preset is one value in `ArcaBank` and one pair of addresses in `ArcaBan
 | `RefundAsync(RefundInstruction)` | `refund.do` | The gateway has no idempotency key, so the order is read first and the refund is skipped, answering the order id, when the refunded total is at least `AlreadyRefundedMinor + AmountMinor`. Otherwise it is sent, so a smaller second partial refund goes through and only a retry is skipped. A status that cannot be read throws and nothing is refunded. |
 | `CancelPaymentAsync` | `reverse.do` | The order is read first. Registered, held or in 3-D Secure is reversed. Already reversed answers `AlreadyCancelled`. Deposited, refunded, declined or unknown answers `NotCancellable`. A refused reversal is followed by one more status read: reversed answers `AlreadyCancelled`, deposited, refunded, declined or unknown answers `NotCancellable`, and an order that is still open rethrows the refusal. |
 
-Failures surface as one internal exception type with a kind (gateway, transport, unauthorized) and the gateway error code.
+Failures surface as one internal exception type that carries the kind (gateway, transport, unauthorized); the gateway error code, when there is one, is in the message text.
 The gateway's own message text and the credentials are never logged or put in a message. A redirect, or an answer that came
 from another address than the one posted to, is refused, because every call carries the credentials in its body.
 
@@ -53,7 +53,7 @@ credentials before going live:
 1. The test and live addresses of the ArCa preset, and, for a `custom` bank, that the REST path `/payment/rest/` is the one
    the bank serves.
 2. `register.do` answers `orderId` and `formUrl`, with no `errorCode` on success, and the payment page is on the same host and
-   port as the gateway. A bank that serves its page from another host needs that host allowed explicitly.
+   port as the gateway. A payment page on another host is refused.
 3. `getOrderStatusExtended.do` answers `orderStatus`, `currency`, `authRefNum`, and the `paymentAmountInfo` block with
    `depositedAmount` and `refundedAmount`, all in minor units. A deposited order is paid only when `depositedAmount` is
    above zero and the currency is one the plugin offers; the order `amount` is never used as the paid amount.
