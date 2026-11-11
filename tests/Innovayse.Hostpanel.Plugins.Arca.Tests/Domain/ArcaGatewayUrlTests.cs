@@ -17,7 +17,7 @@ public class ArcaGatewayUrlTests
         Assert.NotNull(origin);
     }
 
-    /// <summary>Plain http, credentials, a path, a query, a fragment, a relative address and blank text are refused.</summary>
+    /// <summary>Plain http, credentials, a path, a query, a fragment, an IP literal, localhost, a single label host, a relative address and blank text are refused.</summary>
     /// <param name="text">The address.</param>
     [Theory]
     [InlineData(null)]
@@ -28,6 +28,14 @@ public class ArcaGatewayUrlTests
     [InlineData("https://gateway.example.am/?a=1")]
     [InlineData("https://gateway.example.am/#x")]
     [InlineData("gateway.example.am")]
+    [InlineData("https://127.0.0.1")]
+    [InlineData("https://10.0.0.5:8443")]
+    [InlineData("https://[::1]")]
+    [InlineData("https://2130706433")]
+    [InlineData("https://localhost")]
+    [InlineData("https://app.localhost")]
+    [InlineData("https://gateway")]
+    [InlineData("https://gateway.example.am.")]
     public void TryParse_RefusesAnythingButAnHttpsOrigin(string? text)
     {
         Assert.False(ArcaGatewayUrl.TryParse(text, out var origin));

@@ -1,3 +1,4 @@
+using System.Net;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Arca.Infrastructure.Exceptions;
@@ -97,7 +98,7 @@ public class ArcaPaymentGatewayRefundTests
         var ex = await Assert.ThrowsAsync<ArcaApiException>(
             () => TestGateway.Create(handler).RefundAsync(Refund(100000), CancellationToken.None));
 
-        Assert.Equal(7, ex.GatewayCode);
+        Assert.Contains("gateway error 7", ex.Message);
         Assert.Single(handler.Requests);
     }
 
@@ -113,7 +114,7 @@ public class ArcaPaymentGatewayRefundTests
             () => TestGateway.Create(handler).RefundAsync(Refund(100000), CancellationToken.None));
 
         Assert.Equal(ArcaFailureKind.Gateway, ex.Kind);
-        Assert.Equal(5, ex.GatewayCode);
+        Assert.Contains("gateway error 5", ex.Message);
     }
 
     /// <summary>An answer with no error code is not an accepted refund.</summary>
@@ -157,5 +158,23 @@ public class ArcaPaymentGatewayRefundTests
         Assert.Equal(ArcaSamples.OrderId, reference);
         var request = Assert.Single(handler.Requests);
         Assert.Equal("5000", request.Form["amount"]);
+    }
+
+    /// <summary>A status answer that says nothing about the order, or a gateway fault with no error code, refunds nothing.</summary>
+    /// <param name="body">The JSON body of the status answer.</param>
+    /// <param name="status">The HTTP status of the status answer.</param>
+    [Theory]
+    [InlineData("{}", HttpStatusCode.OK)]
+    [InlineData("{\"message\":\"Service unavailable\"}", HttpStatusCode.ServiceUnavailable)]
+    public async Task RefundAsync_WhenTheStatusAnswerIsNotAStatus_SendsNothing(string body, HttpStatusCode status)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(body, status);
+
+        var ex = await Assert.ThrowsAsync<ArcaApiException>(
+            () => TestGateway.Create(handler).RefundAsync(Refund(100000), CancellationToken.None));
+
+        Assert.Equal(ArcaFailureKind.Transport, ex.Kind);
+        Assert.Single(handler.Requests);
     }
 }

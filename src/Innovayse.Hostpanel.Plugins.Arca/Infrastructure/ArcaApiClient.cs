@@ -98,7 +98,10 @@ internal sealed class ArcaApiClient : IArcaApi
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ArcaApiException">The call failed on the transport, the credentials were rejected, or the answer was unreadable.</exception>
+    /// <exception cref="ArcaApiException">
+    /// The call failed on the transport, the credentials were rejected, or the answer was unreadable: a status answer
+    /// that names no error code and no <c>orderStatus</c> says nothing about the order, so it is not a status.
+    /// </exception>
     public async Task<ArcaOrderStatus> GetOrderStatusAsync(string orderId, CancellationToken ct)
     {
         var fields = CredentialedFields();
@@ -106,10 +109,21 @@ internal sealed class ArcaApiClient : IArcaApi
 
         using var doc = await PostAsync(ArcaEndpoints.GetOrderStatusExtended, fields, ct);
         var root = doc.RootElement;
+        var errorCode = ReadErrorCode(root);
+        var orderStatus = ArcaJson.GetInt(root, ArcaFields.OrderStatus);
+
+        // Only a failing error code may come without an order status. A success with none, or an answer with neither,
+        // would read as "not paid yet" and could hide a refund that already landed.
+        if (orderStatus is null && (errorCode is null || errorCode == (int)ArcaErrorCode.Success))
+        {
+            throw new ArcaApiException(
+                ArcaFailureKind.Transport, $"{ArcaEndpoints.GetOrderStatusExtended}: the answer carried no order status.");
+        }
+
         var amounts = ArcaJson.GetObject(root, ArcaFields.PaymentAmountInfo);
         return new ArcaOrderStatus(
-            ErrorCode: ReadErrorCode(root) ?? (int)ArcaErrorCode.Success,
-            OrderStatus: ArcaJson.GetInt(root, ArcaFields.OrderStatus),
+            ErrorCode: errorCode ?? (int)ArcaErrorCode.Success,
+            OrderStatus: orderStatus,
             AuthRefNum: ArcaJson.GetString(root, ArcaFields.AuthRefNum),
             AmountMinor: ArcaJson.GetLong(root, ArcaFields.Amount),
             DepositedMinor: ArcaJson.GetLong(amounts, ArcaFields.DepositedAmount),
@@ -181,12 +195,12 @@ internal sealed class ArcaApiClient : IArcaApi
         };
     }
 
-    /// <summary>Reads the error code of an answer, whichever of the two names the gateway used.</summary>
+    /// <summary>Reads the error code of an answer.</summary>
     /// <param name="root">The parsed answer.</param>
-    /// <returns>The code, or <see langword="null"/> when the answer carries neither field.</returns>
+    /// <returns>The code, or <see langword="null"/> when the answer carries none.</returns>
     private static int? ReadErrorCode(JsonElement root)
     {
-        return ArcaJson.GetInt(root, ArcaFields.ErrorCode) ?? ArcaJson.GetInt(root, ArcaFields.Code);
+        return ArcaJson.GetInt(root, ArcaFields.ErrorCode);
     }
 
     /// <summary>Throws when the answer carries an error code other than success.</summary>
@@ -204,7 +218,7 @@ internal sealed class ArcaApiClient : IArcaApi
         // Only the code is logged and reported: the gateway's own message text is a vendor response body.
         _logger.LogWarning("Arca {Endpoint} answered error code {Code}", endpoint, code);
         throw new ArcaApiException(
-            ArcaFailureKind.Gateway, $"{endpoint}: gateway error {code.Value.ToString(CultureInfo.InvariantCulture)}.", code);
+            ArcaFailureKind.Gateway, $"{endpoint}: gateway error {code.Value.ToString(CultureInfo.InvariantCulture)}.");
     }
 
     /// <summary>Throws unless the answer states the success code, so an empty answer never counts as an accepted refund or reversal.</summary>
@@ -297,6 +311,16 @@ internal sealed class ArcaApiClient : IArcaApi
                 throw new ArcaApiException(
                     ArcaFailureKind.Transport,
                     $"{endpoint}: gateway answer was not a JSON object (HTTP {(int)response.StatusCode}).");
+            }
+
+            // An HTTP failure is a verdict only when the body names an error code; otherwise it is a gateway or proxy
+            // fault that says nothing about the order.
+            if (!response.IsSuccessStatusCode && ReadErrorCode(doc.RootElement) is null)
+            {
+                doc.Dispose();
+                throw new ArcaApiException(
+                    ArcaFailureKind.Transport,
+                    $"{endpoint}: the gateway answered HTTP {(int)response.StatusCode} with no error code.");
             }
 
             return doc;

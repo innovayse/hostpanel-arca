@@ -43,14 +43,26 @@ public class ArcaStatusMapperTests
         Assert.Equal(100000, result.AmountMinor);
     }
 
-    /// <summary>Without a deposited block the order amount stands in, and a currency written as letters is read.</summary>
-    [Fact]
-    public void ToGatewayStatus_Deposited_FallsBackToTheOrderAmount()
+    /// <summary>A deposited order with no deposited amount, or a deposited amount of zero, is pending even when the order amount is known.</summary>
+    /// <param name="deposited">The captured amount, or null for none.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0L)]
+    public void ToGatewayStatus_DepositedWithoutACapturedAmount_IsPending(long? deposited)
     {
-        var result = ArcaStatusMapper.ToGatewayStatus(Status(2, amount: 90000, currency: "USD"), OrderId);
+        var result = ArcaStatusMapper.ToGatewayStatus(Status(2, amount: 250000, deposited: deposited), OrderId);
+
+        Assert.Equal(GatewayPaymentState.Pending, result.State);
+        Assert.Null(result.TransactionId);
+    }
+
+    /// <summary>A currency written as letters is read as its numeric code.</summary>
+    [Fact]
+    public void ToGatewayStatus_Deposited_ReadsAnAlphabeticCurrency()
+    {
+        var result = ArcaStatusMapper.ToGatewayStatus(Status(2, deposited: 90000, currency: "USD"), OrderId);
 
         Assert.Equal(GatewayPaymentState.Paid, result.State);
-        Assert.Equal(90000, result.AmountMinor);
         Assert.Equal("840", result.Currency);
     }
 
@@ -58,21 +70,19 @@ public class ArcaStatusMapperTests
     [Fact]
     public void ToGatewayStatus_Deposited_WithoutAuthReference_UsesTheOrderId()
     {
-        var status = Status(2) with { AuthRefNum = null };
+        var status = Status(2, deposited: 250000) with { AuthRefNum = null };
 
         Assert.Equal(OrderId, ArcaStatusMapper.ToGatewayStatus(status, OrderId).TransactionId);
     }
 
-    /// <summary>A deposited order with no amount, or with a currency the plugin does not know, is never paid.</summary>
-    /// <param name="amount">The order amount.</param>
+    /// <summary>A deposited order with no currency, or one the plugin does not know, is never paid.</summary>
     /// <param name="currency">The currency text.</param>
     [Theory]
-    [InlineData(null, "051")]
-    [InlineData(250000L, null)]
-    [InlineData(250000L, "826")]
-    public void ToGatewayStatus_DepositedWithoutAmountOrKnownCurrency_IsPending(long? amount, string? currency)
+    [InlineData(null)]
+    [InlineData("826")]
+    public void ToGatewayStatus_DepositedWithoutAKnownCurrency_IsPending(string? currency)
     {
-        var result = ArcaStatusMapper.ToGatewayStatus(Status(2, amount, currency: currency), OrderId);
+        var result = ArcaStatusMapper.ToGatewayStatus(Status(2, deposited: 250000, currency: currency), OrderId);
 
         Assert.Equal(GatewayPaymentState.Pending, result.State);
         Assert.Null(result.TransactionId);
@@ -108,9 +118,9 @@ public class ArcaStatusMapperTests
     [Fact]
     public void ToUnknownOrderStatus_IsDeclinedWithTheCode()
     {
-        var result = ArcaStatusMapper.ToUnknownOrderStatus(new ArcaOrderStatus(9500, null, null, null, null, null, null));
+        var result = ArcaStatusMapper.ToUnknownOrderStatus(new ArcaOrderStatus(6, null, null, null, null, null, null));
 
         Assert.Equal(GatewayPaymentState.Declined, result.State);
-        Assert.Equal("errorCode:9500", result.RawStatus);
+        Assert.Equal("errorCode:6", result.RawStatus);
     }
 }

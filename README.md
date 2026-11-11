@@ -15,32 +15,31 @@ checks, not the version of the package.
 |---|---|---|---|
 | `bank` | select | yes, default `arca` | `arca` for the ArCa processing center, `custom` for a bank that gave you its own gateway address. |
 | `testMode` | boolean | no, default on | On calls the test gateway, off the live one. An unset switch means test, so a half-configured plugin moves no real money. |
-| `testBaseUrl` | url | for `custom` | The test gateway origin, for example `https://test-gateway.example.am`: scheme, host and optional port, no path. For a listed bank, leave empty to use the preset. A saved address wins over the preset. |
+| `testBaseUrl` | url | for `custom` | The test gateway origin, for example `https://test-gateway.example.am`: scheme, host and optional port, no path. Used only for `custom`; a listed bank uses its preset and ignores it. |
 | `liveBaseUrl` | url | for `custom` | The live gateway origin, same rules. |
 | `username` | text | yes | The merchant API login the bank issued. |
 | `password` | secret | yes | The merchant API password. Stored encrypted, never shown again. |
 | `currency` | select | no, default `051` | `051` AMD, `840` USD, `978` EUR, `643` RUB. The plugin charges in this one currency only. |
 | `language` | select | no, default `hy` | The page language when the payer's language is not Armenian, Russian or English. |
 
-Every gateway address must be an https origin without a user name, password, path, query or fragment. The merchant password
+Every gateway address must be an https origin with a public DNS name (no IP literal, `localhost` or single label host) and no user name, password, path, query or fragment. The merchant password
 is posted to it, so anything else is refused before a request exists.
 
 ### Banks
 
 A preset exists only for a gateway whose test and live addresses are confirmed, because the merchant password is posted to
 whatever address a preset names. Today that is the ArCa processing center (`https://ipaytest.arca.am:8445` and
-`https://ipay.arca.am`). A bank that runs its own gateway of the same protocol, for example ACBA, Ardshinbank, Converse Bank,
-Evocabank or Armeconombank, is configured with `custom` and the addresses the bank gives you. Adding a preset is one value in
-`ArcaBank` and one pair of addresses in `ArcaBankPresets`, with a test.
+`https://ipay.arca.am`). A bank that runs its own gateway of the same protocol is configured with `custom` and the addresses the bank gives you.
+Adding a preset is one value in `ArcaBank` and one pair of addresses in `ArcaBankPresets`, with a test.
 
 ## How it maps to the gateway
 
 | Host contract | Gateway operation | Notes |
 |---|---|---|
 | `CreatePaymentAsync` | `register.do` | One-stage order. The amount is in minor units, the currency an ISO numeric code. The payment page address must be on the configured gateway host and port, or the payer is not sent to it. The return address must be absolute https. |
-| `GetStatusAsync` | `getOrderStatusExtended.do` | The only thing that decides an invoice is paid. Order status 2 (deposited) is paid when the answer also carries an amount and a currency, which the host checks against the invoice. 3 (reversed), 4 (refunded) and 6 (declined) are declined. 0, 1, 5 and any unknown number are pending. An unknown order id (error code 6, or 9500 with an HTTP failure status) is declined. Any other error code throws, so a reconciler retries instead of reading a refusal as unpaid. |
+| `GetStatusAsync` | `getOrderStatusExtended.do` | The only thing that decides an invoice is paid. Order status 2 (deposited) is paid only when the answer carries a deposited amount above zero and a known currency, which the host checks against the invoice. 3 (reversed), 4 (refunded) and 6 (declined) are declined. 0, 1, 5 and any unknown number are pending. An unknown order id (error code 6) is declined. An answer with no order status and no error code throws. Any other error code throws, so a reconciler retries instead of reading a refusal as unpaid. |
 | `RefundAsync(RefundInstruction)` | `refund.do` | The gateway has no idempotency key, so the order is read first and the refund is skipped, answering the order id, when the refunded total is at least `AlreadyRefundedMinor + AmountMinor`. Otherwise it is sent, so a smaller second partial refund goes through and only a retry is skipped. A status that cannot be read throws and nothing is refunded. |
-| `CancelPaymentAsync` | `reverse.do` | The order is read first. Registered, held or in 3-D Secure is reversed. Already reversed answers `AlreadyCancelled`. Deposited, refunded, declined or unknown answers `NotCancellable`. A refused reversal is followed by one more status read, so a repeat never fails. |
+| `CancelPaymentAsync` | `reverse.do` | The order is read first. Registered, held or in 3-D Secure is reversed. Already reversed answers `AlreadyCancelled`. Deposited, refunded, declined or unknown answers `NotCancellable`. A refused reversal is followed by one more status read: reversed answers `AlreadyCancelled`, deposited, refunded, declined or unknown answers `NotCancellable`, and an order that is still open rethrows the refusal. |
 
 Failures surface as one internal exception type with a kind (gateway, transport, unauthorized) and the gateway error code.
 The gateway's own message text and the credentials are never logged or put in a message. A redirect, or an answer that came
@@ -55,13 +54,13 @@ credentials before going live:
    the bank serves.
 2. `register.do` answers `orderId` and `formUrl`, with no `errorCode` on success, and the payment page is on the same host and
    port as the gateway. A bank that serves its page from another host needs that host allowed explicitly.
-3. `getOrderStatusExtended.do` answers `amount` (order amount in minor units), `currency`, `authRefNum`, and the
-   `paymentAmountInfo` block with `depositedAmount` and `refundedAmount`. When the block has no deposited amount the order
-   amount stands in for a deposited order.
+3. `getOrderStatusExtended.do` answers `orderStatus`, `currency`, `authRefNum`, and the `paymentAmountInfo` block with
+   `depositedAmount` and `refundedAmount`, all in minor units. A deposited order is paid only when `depositedAmount` is
+   above zero and the currency is one the plugin offers; the order `amount` is never used as the paid amount.
 4. `refund.do` and `reverse.do` answer `errorCode` `0` on success. An answer with no error code is treated as a refusal.
 5. `reverse.do` is accepted for an order that is registered, held or in 3-D Secure, and refused for one that is already paid.
-6. A failure may arrive as `{"message":"text","code":"9500"}` with an HTTP failure status; the code is read from `code` when
-   `errorCode` is absent.
+6. Error code 6 means an unregistered order id. An answer with no `orderStatus` and no error code, or an HTTP failure with no
+   error code, is a transport failure, never an unpaid order.
 7. Two-stage payments and stored cards are out of scope for 1.0.
 
 ## Install

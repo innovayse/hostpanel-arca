@@ -68,7 +68,7 @@ public class ArcaApiClientTests
 
         var ex = await Assert.ThrowsAsync<ArcaApiException>(() => CreateClient(handler).RegisterAsync(Registration, CancellationToken.None));
 
-        Assert.Equal(3, ex.GatewayCode);
+        Assert.Contains("gateway error 3", ex.Message);
     }
 
     /// <summary>The extended status carries the captured and refunded amounts from the amount block, and numbers written as text.</summary>

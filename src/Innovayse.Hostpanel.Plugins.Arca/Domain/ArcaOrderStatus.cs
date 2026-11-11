@@ -26,8 +26,7 @@ internal sealed record ArcaOrderStatus(
     public bool IsSuccess => ErrorCode == (int)ArcaErrorCode.Success;
 
     /// <summary>Gets a value indicating whether the gateway has no record of the order id.</summary>
-    public bool IsUnknownOrder =>
-        ErrorCode == (int)ArcaErrorCode.UnregisteredOrderId || ErrorCode == (int)ArcaErrorCode.WrongOrderId;
+    public bool IsUnknownOrder => ErrorCode == (int)ArcaErrorCode.UnregisteredOrderId;
 
     /// <summary>Gets the order status as a known value, or <see langword="null"/> when there is none or the value is not one the plugin knows.</summary>
     public ArcaOrderStatusCode? Code =>

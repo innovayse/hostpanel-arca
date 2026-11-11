@@ -136,15 +136,6 @@ public class PluginManifestTests
             OptionValues(ArcaConfigKeys.Language).OrderBy(v => v));
     }
 
-    /// <summary>The manifest lists the preset gateway origins and no other.</summary>
-    [Fact]
-    public void Manifest_ExternalOriginsAreThePresetOrigins()
-    {
-        var origins = ReadManifest().GetProperty("externalOrigins").EnumerateArray().Select(o => o.GetString()!).OrderBy(o => o);
-
-        Assert.Equal(ArcaBankPresets.Origins.OrderBy(o => o), origins);
-    }
-
     /// <summary>The host builds a plugin through its one public constructor, so exactly one may be public.</summary>
     [Fact]
     public void Gateway_HasOnePublicConstructorTheHostCanFill()

@@ -95,14 +95,14 @@ public class ArcaPaymentGatewayCreatePaymentTests
             () => TestGateway.Create(handler).CreatePaymentAsync(Instruction, CancellationToken.None));
 
         Assert.Equal(ArcaFailureKind.Gateway, ex.Kind);
-        Assert.Equal(1, ex.GatewayCode);
+        Assert.Contains("gateway error 1", ex.Message);
         Assert.DoesNotContain(TestGateway.Password, ex.Message);
         Assert.DoesNotContain("Vendor text", ex.Message);
     }
 
-    /// <summary>A failure body keyed <c>code</c> with an HTTP failure status is a refusal, not a session.</summary>
+    /// <summary>An HTTP failure whose body names no error code is a transport failure, not a refusal and not a session.</summary>
     [Fact]
-    public async Task CreatePaymentAsync_WhenTheFailureUsesTheCodeField_IsARefusal()
+    public async Task CreatePaymentAsync_WhenAnHttpFailureNamesNoErrorCode_IsATransportFailure()
     {
         var handler = new FakeHttpMessageHandler();
         handler.EnqueueJson("{\"message\":\"Merchant blocked\",\"code\":\"9001\"}", HttpStatusCode.InternalServerError);
@@ -110,7 +110,7 @@ public class ArcaPaymentGatewayCreatePaymentTests
         var ex = await Assert.ThrowsAsync<ArcaApiException>(
             () => TestGateway.Create(handler).CreatePaymentAsync(Instruction, CancellationToken.None));
 
-        Assert.Equal(9001, ex.GatewayCode);
+        Assert.Equal(ArcaFailureKind.Transport, ex.Kind);
         Assert.DoesNotContain("Merchant blocked", ex.Message);
     }
 

@@ -20,8 +20,6 @@ internal static class ArcaSamples
     /// <summary>The answer to an accepted <c>refund.do</c> or <c>reverse.do</c>.</summary>
     public const string Accepted = "{\"errorCode\":\"0\",\"errorMessage\":\"Success\"}";
 
-    /// <summary>The body some gateways answer with, and an HTTP failure status, for an order id they do not know.</summary>
-    public const string WrongOrderId = "{\"message\":\"Wrong order id\",\"code\":\"9500\"}";
 
     /// <summary>Builds an answer to <c>getOrderStatusExtended.do</c> with no error.</summary>
     /// <param name="orderStatus">The order status number.</param>

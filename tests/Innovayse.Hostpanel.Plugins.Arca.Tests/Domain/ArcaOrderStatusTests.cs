@@ -23,15 +23,14 @@ public class ArcaOrderStatusTests
         Assert.False(Status(5).IsSuccess);
     }
 
-    /// <summary>Both the documented and the observed code for an unknown order id are an unknown order.</summary>
+    /// <summary>The documented code for an unregistered order id is an unknown order and no other code is.</summary>
     /// <param name="errorCode">The error code.</param>
     /// <param name="expected">Whether it means an unknown order.</param>
     [Theory]
     [InlineData(6, true)]
-    [InlineData(9500, true)]
     [InlineData(0, false)]
     [InlineData(7, false)]
-    public void IsUnknownOrder_RecognisesBothCodes(int errorCode, bool expected)
+    public void IsUnknownOrder_RecognisesOnlyTheDocumentedCode(int errorCode, bool expected)
     {
         Assert.Equal(expected, Status(errorCode).IsUnknownOrder);
     }

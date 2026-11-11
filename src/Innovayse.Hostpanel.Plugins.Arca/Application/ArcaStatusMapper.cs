@@ -8,7 +8,7 @@ namespace Innovayse.Hostpanel.Plugins.Arca.Application;
 
 /// <summary>
 /// Turns what the gateway said about an order into the host's payment state. This is the one place that decides an
-/// invoice is paid, and only a deposited order that reports both its amount and its currency is.
+/// invoice is paid, and only a deposited order that reports a captured amount and its currency is.
 /// </summary>
 internal static class ArcaStatusMapper
 {
@@ -25,7 +25,7 @@ internal static class ArcaStatusMapper
     /// <param name="status">The status; its error code is success.</param>
     /// <param name="gatewayOrderId">The gateway's order id, the transaction reference when the gateway gives no better one.</param>
     /// <returns>
-    /// Paid for a deposited order with a reported amount and currency. Declined for a reversed, refunded or declined
+    /// Paid for a deposited order with a captured amount and a known currency. Declined for a reversed, refunded or declined
     /// order, which the host reads as a dead session. Pending for everything else, including a value the plugin does
     /// not know, so an unclear answer never releases goods.
     /// </returns>
@@ -60,15 +60,14 @@ internal static class ArcaStatusMapper
     /// <param name="status">The deposited status.</param>
     /// <param name="gatewayOrderId">The gateway's order id.</param>
     /// <param name="raw">The raw status text.</param>
-    /// <returns>Paid with the captured amount and currency, or pending when the answer lacks either.</returns>
+    /// <returns>Paid with the captured amount and currency, or pending when the answer lacks the captured amount or the currency.</returns>
     private static GatewayPaymentStatus Deposited(ArcaOrderStatus status, string gatewayOrderId, string raw)
     {
-        // The deposited amount is what the gateway took. The order amount stands in only when the answer has no
-        // deposited block: the order is deposited, and a one-stage order is captured in full.
-        var captured = status.DepositedMinor is > 0 ? status.DepositedMinor : status.AmountMinor;
-        if (captured is null || !ArcaCurrencies.TryParse(status.Currency, out var currency))
+        // Paid needs the amount the gateway says it captured. The order amount is deliberately not a fallback: it is what
+        // was asked for, not what was taken, and reporting it would let a paid status with no captured amount pass the
+        // host check against the invoice.
+        if (status.DepositedMinor is not > 0 || !ArcaCurrencies.TryParse(status.Currency, out var currency))
         {
-            // The host checks a paid status against the invoice; one with nothing to check must not pass.
             return new GatewayPaymentStatus(GatewayPaymentState.Pending, null, raw);
         }
 
@@ -76,7 +75,7 @@ internal static class ArcaStatusMapper
             GatewayPaymentState.Paid,
             status.AuthRefNum ?? gatewayOrderId,
             raw,
-            captured,
+            status.DepositedMinor,
             ArcaCurrencies.ToNumeric(currency));
     }
 }

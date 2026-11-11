@@ -55,13 +55,13 @@ public class ArcaPaymentGatewayConfigurationTests
         Assert.Equal("https://gateway.example.am/payment/rest/getOrderStatusExtended.do", live);
     }
 
-    /// <summary>A saved address wins over the preset of a listed bank.</summary>
+    /// <summary>A listed bank uses only its preset: a saved address is ignored, so it can never redirect the credentials.</summary>
     [Fact]
-    public async Task ASavedAddress_WinsOverThePreset()
+    public async Task ASavedAddress_IsIgnoredForAPreset()
     {
-        var address = await AddressCalledAsync(Settings(("testBaseUrl", "https://override.example.am:9443")));
+        var address = await AddressCalledAsync(Settings(("testBaseUrl", "https://override.example.am:9443"), ("liveBaseUrl", "https://override.example.am")));
 
-        Assert.Equal("https://override.example.am:9443/payment/rest/getOrderStatusExtended.do", address);
+        Assert.Equal(ArcaSamples.TestGateway + "/payment/rest/getOrderStatusExtended.do", address);
     }
 
     /// <summary>A custom bank with no address for the environment is refused before any request.</summary>
@@ -84,12 +84,17 @@ public class ArcaPaymentGatewayConfigurationTests
     [InlineData("http://gateway.example.am")]
     [InlineData("https://user:pw@gateway.example.am")]
     [InlineData("https://gateway.example.am/payment/rest")]
+    [InlineData("https://127.0.0.1")]
+    [InlineData("https://[::1]")]
+    [InlineData("https://localhost")]
+    [InlineData("https://gateway")]
+    [InlineData("https://app.localhost")]
     public async Task ABadSavedAddress_IsRefusedWithoutEchoingIt(string address)
     {
         var handler = new FakeHttpMessageHandler();
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestGateway
-            .Create(handler, Settings(("testBaseUrl", address)))
+            .Create(handler, Settings(("bank", "custom"), ("testBaseUrl", address)))
             .GetStatusAsync(ArcaSamples.OrderId, CancellationToken.None));
 
         Assert.DoesNotContain("gateway.example.am", ex.Message);

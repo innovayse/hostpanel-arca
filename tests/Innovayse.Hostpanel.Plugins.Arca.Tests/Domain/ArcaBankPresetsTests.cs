@@ -34,13 +34,4 @@ public class ArcaBankPresetsTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => ArcaBankPresets.DefaultBaseUrl((ArcaBank)99, ArcaEnvironment.Test));
     }
-
-    /// <summary>The origins list holds every preset address and nothing else.</summary>
-    [Fact]
-    public void Origins_HoldsEveryPresetAddress()
-    {
-        Assert.Equal(
-            new[] { ArcaBankPresets.ArcaTestUrl, ArcaBankPresets.ArcaLiveUrl }.OrderBy(o => o),
-            ArcaBankPresets.Origins.OrderBy(o => o));
-    }
 }

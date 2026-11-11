@@ -63,16 +63,22 @@ public class ArcaPaymentGatewayStatusTests
         Assert.Equal("errorCode:6", status.RawStatus);
     }
 
-    /// <summary>The unknown-order body a gateway sends with an HTTP failure status is read as the same dead session.</summary>
-    [Fact]
-    public async Task GetStatusAsync_WhenTheGatewayAnswers500WrongOrderId_IsDeclined()
+    /// <summary>An answer with no order status and no error code is not a status, so it throws instead of reading as unpaid.</summary>
+    /// <param name="body">The JSON body.</param>
+    /// <param name="status">The HTTP status.</param>
+    [Theory]
+    [InlineData("{}", HttpStatusCode.OK)]
+    [InlineData("{\"errorCode\":\"0\"}", HttpStatusCode.OK)]
+    [InlineData("{\"message\":\"Service unavailable\"}", HttpStatusCode.ServiceUnavailable)]
+    public async Task GetStatusAsync_WhenTheAnswerHasNoOrderStatus_ThrowsATransportFailure(string body, HttpStatusCode status)
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(ArcaSamples.WrongOrderId, HttpStatusCode.InternalServerError);
+        handler.EnqueueJson(body, status);
 
-        var status = await TestGateway.Create(handler).GetStatusAsync("nope", CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<ArcaApiException>(
+            () => TestGateway.Create(handler).GetStatusAsync(ArcaSamples.OrderId, CancellationToken.None));
 
-        Assert.Equal(GatewayPaymentState.Declined, status.State);
+        Assert.Equal(ArcaFailureKind.Transport, ex.Kind);
     }
 
     /// <summary>Any other error code throws, so a reconciler retries instead of reading the refusal as unpaid.</summary>
@@ -86,7 +92,7 @@ public class ArcaPaymentGatewayStatusTests
             () => TestGateway.Create(handler).GetStatusAsync(ArcaSamples.OrderId, CancellationToken.None));
 
         Assert.Equal(ArcaFailureKind.Gateway, ex.Kind);
-        Assert.Equal(5, ex.GatewayCode);
+        Assert.Contains("gateway error 5", ex.Message);
         Assert.DoesNotContain("Vendor text", ex.Message);
     }
 

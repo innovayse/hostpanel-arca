@@ -15,12 +15,6 @@ internal static class ArcaBankPresets
     /// <summary>The ArCa processing center's live gateway.</summary>
     public const string ArcaLiveUrl = "https://ipay.arca.am";
 
-    /// <summary>Gets every preset address of every bank and environment, which the manifest lists as the origins the plugin talks to.</summary>
-    public static IReadOnlyList<string> Origins { get; } = Enum.GetValues<ArcaBank>()
-        .SelectMany(bank => Enum.GetValues<ArcaEnvironment>().Select(environment => DefaultBaseUrl(bank, environment)))
-        .OfType<string>()
-        .ToList();
-
     /// <summary>Gets the address a bank's preset names for an environment.</summary>
     /// <param name="bank">The bank.</param>
     /// <param name="environment">The environment.</param>

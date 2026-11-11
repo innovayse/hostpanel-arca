@@ -33,9 +33,6 @@ internal static class ArcaFields
     /// <summary>Answer: the error code of a processed request.</summary>
     public const string ErrorCode = "errorCode";
 
-    /// <summary>Answer: the error code of a failure body, which some gateways key <c>code</c> instead of <c>errorCode</c>.</summary>
-    public const string Code = "code";
-
     /// <summary>Answer: the payment page address.</summary>
     public const string FormUrl = "formUrl";
 

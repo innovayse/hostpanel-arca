@@ -156,8 +156,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         {
             throw new ArcaApiException(
                 ArcaFailureKind.Gateway,
-                $"{ArcaEndpoints.GetOrderStatusExtended}: the order is unknown, so there is nothing to refund.",
-                status.ErrorCode);
+                $"{ArcaEndpoints.GetOrderStatusExtended}: the order is unknown, so there is nothing to refund.");
         }
 
         // A fully refunded order may report only its status and no amount block: then the whole order amount is back.
@@ -227,9 +226,19 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             // The gateway refused. The order may have been reversed or settled since the status read, so ask once more
             // rather than guess; a transport failure or rejected credentials leave the outcome unknown and propagate.
             var after = await ReadStatusAsync(client, gatewayOrderId, ct);
-            return after.Code == ArcaOrderStatusCode.AuthorizationReversed
-                ? new PaymentCancelResult(PaymentCancelOutcome.AlreadyCancelled, gatewayOrderId)
-                : new PaymentCancelResult(PaymentCancelOutcome.NotCancellable, null);
+            switch (after.Code)
+            {
+                case ArcaOrderStatusCode.AuthorizationReversed:
+                    return new PaymentCancelResult(PaymentCancelOutcome.AlreadyCancelled, gatewayOrderId);
+                case ArcaOrderStatusCode.Registered:
+                case ArcaOrderStatusCode.PreAuthorized:
+                case ArcaOrderStatusCode.AcsAuthenticationInitiated:
+                    // Still open, yet the gateway refused: the cause is not known, so the refusal is reported, not hidden.
+                    throw;
+                default:
+                    // Deposited, refunded, declined or an order the gateway no longer knows: nothing left to reverse.
+                    return new PaymentCancelResult(PaymentCancelOutcome.NotCancellable, null);
+            }
         }
     }
 
@@ -268,8 +277,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             "Arca {Endpoint} answered error code {Code}", ArcaEndpoints.GetOrderStatusExtended, status.ErrorCode);
         throw new ArcaApiException(
             ArcaFailureKind.Gateway,
-            $"{ArcaEndpoints.GetOrderStatusExtended}: gateway error {status.ErrorCode.ToString(CultureInfo.InvariantCulture)}.",
-            status.ErrorCode);
+            $"{ArcaEndpoints.GetOrderStatusExtended}: gateway error {status.ErrorCode.ToString(CultureInfo.InvariantCulture)}.");
     }
 
     /// <summary>Builds an API client from the plugin's current settings.</summary>
@@ -278,12 +286,13 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
     private ArcaApiClient CreateClient()
     {
         var environment = IsTestMode() ? ArcaEnvironment.Test : ArcaEnvironment.Live;
-        var configuredUrl = GetConfig(environment == ArcaEnvironment.Test ? ArcaConfigKeys.TestBaseUrl : ArcaConfigKeys.LiveBaseUrl);
+        var bank = ConfiguredBank();
 
-        // A saved address wins over the preset; a bank without a preset has only the saved one.
-        var address = string.IsNullOrWhiteSpace(configuredUrl)
-            ? ArcaBankPresets.DefaultBaseUrl(ConfiguredBank(), environment)
-            : configuredUrl;
+        // A listed bank uses only its preset, so a stale saved address can never redirect its credentials; the saved
+        // addresses belong to the custom bank alone.
+        var address = bank == ArcaBank.Custom
+            ? GetConfig(environment == ArcaEnvironment.Test ? ArcaConfigKeys.TestBaseUrl : ArcaConfigKeys.LiveBaseUrl)
+            : ArcaBankPresets.DefaultBaseUrl(bank, environment);
         if (string.IsNullOrWhiteSpace(address))
         {
             throw new InvalidOperationException($"Arca: the {environment} gateway address setting is required for a custom address.");

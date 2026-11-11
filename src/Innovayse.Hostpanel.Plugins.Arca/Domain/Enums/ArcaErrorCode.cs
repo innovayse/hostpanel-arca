@@ -9,12 +9,6 @@ public enum ArcaErrorCode
     /// <summary>The request was processed.</summary>
     Success = 0,
 
-    /// <summary>The documented answer for an order id the gateway has no record of.</summary>
+    /// <summary>The documented answer for an order id the gateway has no record of ("unregistered orderId").</summary>
     UnregisteredOrderId = 6,
-
-    /// <summary>
-    /// The answer some gateways give for an order id they have no record of, as <c>{"message":"...","code":"9500"}</c>
-    /// with an HTTP failure status. It means the same as <see cref="UnregisteredOrderId"/>.
-    /// </summary>
-    WrongOrderId = 9500,
 }

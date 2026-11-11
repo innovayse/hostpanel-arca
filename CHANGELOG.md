@@ -10,9 +10,9 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Added
 
-- First release: card payments through the hosted payment page of an ArCa vPOS gateway, one plugin for every member bank. The bank preset, the test and live gateway addresses, the merchant user name and password, the currency and the default page language are settings.
+- First release: card payments through the hosted payment page of an ArCa vPOS gateway, one plugin for every member bank. The bank preset, the test and live gateway addresses (for a custom bank only), the merchant user name and password, the currency and the default page language are settings.
 - `register.do` registers a one-stage order and sends the payer to the payment page, which must be on the configured gateway.
-- `getOrderStatusExtended.do` decides whether an invoice is paid. The return address is never trusted. A deposited order is paid only when the gateway reports its amount and currency, and that amount and currency are handed to the host for its own check.
+- `getOrderStatusExtended.do` decides whether an invoice is paid. The return address is never trusted. A deposited order is paid only when the gateway reports a captured amount above zero and a known currency, and those are handed to the host for its own check. A status answer with no order status and no error code is a failure, never an unpaid order.
 - `refund.do` refunds fully or partially. The gateway has no idempotency key, so the order is read first and a refund the gateway already holds is not sent again.
 - `reverse.do` cancels an order that is not settled. A repeated cancel answers already cancelled instead of failing.
 - Currencies by ISO 4217 numeric code: AMD 051, USD 840, EUR 978 and RUB 643. Payment page languages Armenian, Russian and English.

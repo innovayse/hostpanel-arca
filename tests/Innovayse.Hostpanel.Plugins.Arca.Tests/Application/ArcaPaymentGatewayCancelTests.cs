@@ -134,4 +134,38 @@ public class ArcaPaymentGatewayCancelTests
 
         Assert.Empty(handler.Requests);
     }
+
+    /// <summary>A refused reversal of an order that is still open is reported as the refusal, because the cause is not known.</summary>
+    /// <param name="orderStatus">The order status number the re-read answers.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task CancelPaymentAsync_WhenRefusedAndStillOpen_RethrowsTheRefusal(int orderStatus)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(ArcaSamples.Status(0));
+        handler.EnqueueJson(ArcaSamples.Error(5));
+        handler.EnqueueJson(ArcaSamples.Status(orderStatus));
+
+        var ex = await Assert.ThrowsAsync<ArcaApiException>(
+            () => TestGateway.Create(handler).CancelPaymentAsync(ArcaSamples.OrderId, CancellationToken.None));
+
+        Assert.Equal(ArcaFailureKind.Gateway, ex.Kind);
+        Assert.Contains("gateway error 5", ex.Message);
+    }
+
+    /// <summary>A refused reversal of an order the gateway no longer knows is not cancellable.</summary>
+    [Fact]
+    public async Task CancelPaymentAsync_WhenRefusedAndNowUnknown_IsNotCancellable()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(ArcaSamples.Status(0));
+        handler.EnqueueJson(ArcaSamples.Error(5));
+        handler.EnqueueJson(ArcaSamples.Error(6));
+
+        var result = await TestGateway.Create(handler).CancelPaymentAsync(ArcaSamples.OrderId, CancellationToken.None);
+
+        Assert.Equal(PaymentCancelOutcome.NotCancellable, result.Outcome);
+    }
 }
