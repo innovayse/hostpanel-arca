@@ -6,6 +6,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2]
+
+### Changed
+
+- The plugin icon is now the official square ArCa symbol, the app icon published at https://www.arca.am/logo512.png, unaltered, instead of the logo on a drawn white rounded square.
+
 ## [1.0.1]
 
 ### Changed

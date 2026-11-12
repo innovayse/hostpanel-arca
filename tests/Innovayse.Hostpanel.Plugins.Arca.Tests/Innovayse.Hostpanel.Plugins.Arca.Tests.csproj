@@ -30,6 +30,6 @@
   <ItemGroup>
     <!-- The manifest is read by PluginManifestTests from the test output folder. -->
     <None Include="..\..\src\Innovayse.Hostpanel.Plugins.Arca\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../src/Innovayse.Hostpanel.Plugins.Arca/assets/icon.svg" Link="assets/icon.svg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Innovayse.Hostpanel.Plugins.Arca/assets/icon.png" Link="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -57,7 +57,7 @@ jobs:
           cp "$PROJECT_DIR/plugin.json" dist/arca/
           cp CHANGELOG.md dist/arca/
           mkdir -p dist/arca/assets
-          cp "$PROJECT_DIR/assets/icon.svg" dist/arca/assets/
+          cp "$PROJECT_DIR/assets/icon.png" dist/arca/assets/
           mkdir -p dist/arca/screenshots
           cp screenshots/*.webp dist/arca/screenshots/
           count=$(find dist/arca -type f | wc -l)

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.Arca</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.Arca</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Description>ArCa vPOS payment gateway plugin for Hostpanel: hosted payment page, status confirmation, refunds and cancellation for the banks that run the ArCa card processing gateway.</Description>
   </PropertyGroup>
 
@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <None Include="plugin.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="assets/icon.svg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

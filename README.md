@@ -90,7 +90,7 @@ src/Innovayse.Hostpanel.Plugins.Arca/
   Application/       ArcaPaymentGateway (the entry point), ArcaStatusMapper, Interfaces/IArcaApi (the port)
   Infrastructure/    ArcaApiClient, endpoints, Configuration/, Exceptions/, Json/
   plugin.json        the manifest shipped in the package
-  assets/icon.svg    the plugin icon named by "icon" in plugin.json
+  assets/icon.png    the plugin icon named by "icon" in plugin.json
 screenshots/arca-cover.webp   the cover image the marketplace shows (WebP, at most 2 MiB), shipped in the package with the other screenshots
 design/                       the editable SVG source of every image in screenshots/ (not packaged)
 tests/Innovayse.Hostpanel.Plugins.Arca.Tests/   mirrors src/, plus Architecture/ and Support/
@@ -111,7 +111,7 @@ and uploads the same zip to the plugin marketplace. The environment secrets and 
 
 ## Brand assets
 
-The ArCa name and logo belong to their owner and are used here only to identify the integration, unaltered. The logo is the one in the header of https://www.arca.am/. It is the plugin icon, on a white rounded square so the lime "a" keeps its contrast on a dark theme, and it sits on a white panel in the cover and the screenshots.
+The ArCa name and logo belong to their owner and are used here only to identify the integration, unaltered. The plugin icon is the official square ArCa symbol, the 512 by 512 PNG the vendor publishes as the app icon of https://www.arca.am/ at https://www.arca.am/logo512.png (listed in https://www.arca.am/manifest.json). The cover and the screenshots show the logo from the header of https://www.arca.am/ on a white panel.
 
 ## License
 
