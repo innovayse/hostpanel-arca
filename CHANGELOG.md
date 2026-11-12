@@ -6,6 +6,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Wrapped two long lines in the icon test.
+
 ## [1.0.2]
 
 ### Changed
