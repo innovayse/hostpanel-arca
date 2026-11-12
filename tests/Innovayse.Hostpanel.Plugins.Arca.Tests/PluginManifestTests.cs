@@ -175,9 +175,12 @@ public class PluginManifestTests
         var path = Path.Combine(AppContext.BaseDirectory, icon!);
         Assert.True(File.Exists(path), "The icon named by plugin.json must ship beside the manifest.");
 
-        // A PNG starts with an 8 byte signature, then the IHDR chunk whose width and height are big-endian 32 bit values.
+        // A PNG starts with an 8 byte signature, then the IHDR chunk whose width and height are
+        // big-endian 32 bit values.
         var header = File.ReadAllBytes(path).AsSpan(0, 24);
-        Assert.True(header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }), "The icon must be a PNG.");
+        Assert.True(
+            header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+            "The icon must be a PNG.");
 
         var width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[16..20]);
         var height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
