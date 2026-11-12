@@ -1,6 +1,7 @@
 using System.Globalization;
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Arca.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Arca.Domain;
@@ -30,14 +31,14 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "arca";
 
-    /// <summary>The timeout applied to the factory's client when the host registered none of its own.</summary>
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
-
     /// <summary>Structured logger, also passed through to the API client.</summary>
     private readonly ILogger<ArcaPaymentGateway> _logger;
 
     /// <summary>HTTP client used for every gateway call.</summary>
     private readonly HttpClient _http;
+
+    /// <summary>Shared HTTP helper that bounds the calls in time and size and checks the answering host.</summary>
+    private readonly PluginHttp _pluginHttp;
 
     /// <summary>Initializes the gateway; the host builds it through its service provider.</summary>
     /// <param name="configuration">Configuration holding only this plugin's settings.</param>
@@ -47,7 +48,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         IConfiguration configuration,
         ILogger<ArcaPaymentGateway> logger,
         IHttpClientFactory httpClientFactory)
-        : this(configuration, logger, CreateHttpClient(httpClientFactory))
+        : this(configuration, logger, httpClientFactory.CreateClient(PluginId), TimeProvider.System)
     {
     }
 
@@ -58,14 +59,17 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
     /// <param name="configuration">Configuration holding only this plugin's settings.</param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClient">HTTP client used for gateway calls.</param>
+    /// <param name="timeProvider">Clock that runs the deadline of every gateway call.</param>
     internal ArcaPaymentGateway(
         IConfiguration configuration,
         ILogger<ArcaPaymentGateway> logger,
-        HttpClient httpClient)
+        HttpClient httpClient,
+        TimeProvider timeProvider)
         : base(PluginId, configuration, logger)
     {
         _logger = logger;
         _http = httpClient;
+        _pluginHttp = new PluginHttp(timeProvider);
     }
 
     /// <summary>
@@ -242,22 +246,6 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         }
     }
 
-    /// <summary>Gets the factory's client and gives it a timeout when the host registered none.</summary>
-    /// <param name="factory">The host's HTTP client factory.</param>
-    /// <returns>The client for this plugin.</returns>
-    private static HttpClient CreateHttpClient(IHttpClientFactory factory)
-    {
-        var client = factory.CreateClient(PluginId);
-
-        // An unregistered name yields a client with the 100 second default, far too long for a checkout thread.
-        if (client.Timeout > RequestTimeout)
-        {
-            client.Timeout = RequestTimeout;
-        }
-
-        return client;
-    }
-
     /// <summary>Reads an order's status and refuses any error code except success and an unknown order.</summary>
     /// <param name="client">The API client.</param>
     /// <param name="gatewayOrderId">The gateway's order id.</param>
@@ -308,7 +296,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         }
 
         var options = new ArcaClientOptions(gateway, Require(ArcaConfigKeys.Username), Require(ArcaConfigKeys.Password));
-        return new ArcaApiClient(_http, options, _logger);
+        return new ArcaApiClient(_http, _pluginHttp, options, _logger);
     }
 
     /// <summary>Reads the bank preset; an unset one means the ArCa processing center, the manifest default.</summary>

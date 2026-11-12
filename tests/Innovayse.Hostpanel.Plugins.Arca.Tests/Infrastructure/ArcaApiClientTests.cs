@@ -1,4 +1,6 @@
 using System.Net;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.Arca.Domain;
 using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Arca.Infrastructure;
@@ -22,7 +24,8 @@ public class ArcaApiClientTests
     private static ArcaApiClient CreateClient(FakeHttpMessageHandler handler)
     {
         var options = new ArcaClientOptions(new Uri(ArcaSamples.TestGateway), "api-user", TestGateway.Password);
-        return new ArcaApiClient(new HttpClient(handler), options, NullLogger.Instance);
+        return new ArcaApiClient(
+            new HttpClient(handler), new PluginHttp(TimeProvider.System), options, NullLogger.Instance);
     }
 
     /// <summary>A registration is a form post that carries the credentials, the amount in minor units and the numeric currency.</summary>
@@ -187,8 +190,37 @@ public class ArcaApiClientTests
             () => CreateClient(timedOut).GetOrderStatusAsync(ArcaSamples.OrderId, CancellationToken.None));
 
         Assert.Equal(ArcaFailureKind.Transport, first.Kind);
-        Assert.IsType<HttpRequestException>(first.InnerException);
+        var fault = Assert.IsType<PluginHttpException>(first.InnerException);
+        Assert.Equal(PluginHttpFault.Transport, fault.Fault);
+        Assert.DoesNotContain("reset", first.Message);
         Assert.Equal(ArcaFailureKind.Transport, second.Kind);
+    }
+
+    /// <summary>An answer larger than the limit is refused as a transport failure, without reading it.</summary>
+    [Fact]
+    public async Task GetOrderStatusAsync_OnAnOversizedAnswer_ThrowsATransportFailure()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(new string('x', (1024 * 1024) + 1));
+
+        var ex = await Assert.ThrowsAsync<ArcaApiException>(
+            () => CreateClient(handler).GetOrderStatusAsync(ArcaSamples.OrderId, CancellationToken.None));
+
+        Assert.Equal(ArcaFailureKind.Transport, ex.Kind);
+        var fault = Assert.IsType<PluginHttpException>(ex.InnerException);
+        Assert.Equal(PluginHttpFault.TooLarge, fault.Fault);
+    }
+
+    /// <summary>
+    /// The client the host gives a plugin returns a redirect answer as it is: the contract the redirect refusal of
+    /// this plugin relies on.
+    /// </summary>
+    /// <returns>A task that completes when the contract check passed.</returns>
+    [Fact]
+    public Task HostClient_DoesNotFollowARedirect()
+    {
+        return PluginHttpContract.AssertRedirectIsNotFollowedAsync(
+            () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }));
     }
 
     /// <summary>A cancellation the caller asked for is not turned into a gateway failure.</summary>
