@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.Arca.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Arca.Domain;
 using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
@@ -21,6 +23,9 @@ internal sealed class ArcaApiClient : IArcaApi
     /// <summary>The longest description the gateway accepts, in UTF-16 code units; a longer text is cut rather than refused.</summary>
     private const int MaxDescriptionLength = 99;
 
+    /// <summary>The largest answer read, in bytes; the gateway's answers are small JSON objects.</summary>
+    private const int MaxResponseBytes = 1024 * 1024;
+
     /// <summary>The lowest HTTP status that is a redirect.</summary>
     private const int RedirectStatusMin = 300;
 
@@ -30,8 +35,14 @@ internal sealed class ArcaApiClient : IArcaApi
     /// <summary>Characters the gateway's request encoding cannot carry, which are removed from descriptions.</summary>
     private static readonly char[] ForbiddenDescriptionChars = ['%', '+', '\r', '\n'];
 
+    /// <summary>The deadline for one call, from sending the request to the last byte of the answer.</summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>HTTP client used for every request.</summary>
     private readonly HttpClient _http;
+
+    /// <summary>Sends the calls under a deadline, reads the answers bounded and checks where they came from.</summary>
+    private readonly PluginHttp _pluginHttp;
 
     /// <summary>Gateway address and merchant credentials.</summary>
     private readonly ArcaClientOptions _options;
@@ -41,11 +52,13 @@ internal sealed class ArcaApiClient : IArcaApi
 
     /// <summary>Initializes the client.</summary>
     /// <param name="http">HTTP client used for every request.</param>
+    /// <param name="pluginHttp">Sends the calls under a deadline and reads the answers bounded.</param>
     /// <param name="options">Gateway address and merchant credentials.</param>
     /// <param name="logger">Structured logger; credentials are never logged.</param>
-    public ArcaApiClient(HttpClient http, ArcaClientOptions options, ILogger logger)
+    public ArcaApiClient(HttpClient http, PluginHttp pluginHttp, ArcaClientOptions options, ILogger logger)
     {
         _http = http;
+        _pluginHttp = pluginHttp;
         _options = options;
         _logger = logger;
     }
@@ -236,32 +249,46 @@ internal sealed class ArcaApiClient : IArcaApi
 
     /// <summary>
     /// Refuses a redirect. Every call carries the merchant credentials in its body, and a redirect (HTTP 307 and 308
-    /// replay the body) would hand them to whatever address the answer names. The host owns the handler and may follow
-    /// redirects before this code sees the answer, so an answer that came from an address other than the one posted
-    /// to is refused too; the credentials were already sent then, and the log line is how an operator learns it.
+    /// replay the body) would hand them to whatever address the answer names. The host does not follow redirects, so
+    /// the answer reaches this code as it is and is refused here.
     /// </summary>
-    /// <param name="endpoint">The operation, for the message and the log.</param>
-    /// <param name="url">The address the request was posted to.</param>
+    /// <param name="endpoint">The operation, for the message.</param>
     /// <param name="response">The answer.</param>
-    /// <exception cref="ArcaApiException">The answer is a redirect, or came from another address than the request.</exception>
-    private void RefuseRedirect(string endpoint, string url, HttpResponseMessage response)
+    /// <exception cref="ArcaApiException">The answer is a redirect.</exception>
+    private static void RefuseRedirect(string endpoint, HttpResponseMessage response)
     {
         var status = (int)response.StatusCode;
         if (status is >= RedirectStatusMin and <= RedirectStatusMax)
         {
             throw new ArcaApiException(
                 ArcaFailureKind.Transport,
-                $"{endpoint}: the gateway answered with a redirect (HTTP {status}), which is refused for a call that carries credentials.");
+                $"{endpoint}: the gateway answered with a redirect (HTTP {status}), which is refused for a call that "
+                + "carries credentials.");
         }
+    }
 
-        var answeredFrom = response.RequestMessage?.RequestUri;
-        if (answeredFrom is not null && !string.Equals(answeredFrom.AbsoluteUri, new Uri(url).AbsoluteUri, StringComparison.Ordinal))
+    /// <summary>Maps a failure of the shared HTTP helper to the plugin's own exception, in one place.</summary>
+    /// <param name="endpoint">The operation, for the message and the log.</param>
+    /// <param name="fault">The helper's exception.</param>
+    /// <returns>The exception to throw.</returns>
+    private ArcaApiException ToApiException(string endpoint, PluginHttpException fault)
+    {
+        if (fault.Fault == PluginHttpFault.UnexpectedHost)
         {
             _logger.LogWarning("Arca {Endpoint} was redirected to another address; the answer is refused", endpoint);
-            throw new ArcaApiException(
-                ArcaFailureKind.Transport,
-                $"{endpoint}: the request was redirected to another address, which is refused for a call that carries credentials.");
         }
+
+        var message = fault.Fault switch
+        {
+            PluginHttpFault.UnexpectedHost =>
+                $"{endpoint}: the request was redirected to another address, which is refused for a call that "
+                + "carries credentials.",
+            PluginHttpFault.TooLarge => $"{endpoint}: the gateway answer was larger than the limit.",
+            PluginHttpFault.TimedOut => $"{endpoint}: the request to the gateway timed out.",
+            PluginHttpFault.Transport => $"{endpoint}: request to the gateway failed.",
+            _ => throw new ArgumentOutOfRangeException(nameof(fault), fault.Fault, "Unknown HTTP fault."),
+        };
+        return new ArcaApiException(ArcaFailureKind.Transport, message, innerException: fault);
     }
 
     /// <summary>Posts form fields to an operation and parses the JSON answer.</summary>
@@ -275,13 +302,17 @@ internal sealed class ArcaApiClient : IArcaApi
     /// </exception>
     private async Task<JsonDocument> PostAsync(string endpoint, Dictionary<string, string> fields, CancellationToken ct)
     {
-        var url = $"{_options.Gateway.GetLeftPart(UriPartial.Authority)}/{ArcaEndpoints.BasePath}/{endpoint}";
-        using var content = new FormUrlEncodedContent(fields);
+        var url = new Uri($"{_options.Gateway.GetLeftPart(UriPartial.Authority)}/{ArcaEndpoints.BasePath}/{endpoint}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new FormUrlEncodedContent(fields),
+        };
 
         try
         {
-            using var response = await _http.PostAsync(url, content, ct);
-            RefuseRedirect(endpoint, url, response);
+            using var response = await _pluginHttp.SendAsync(_http, request, RequestTimeout, ct);
+            RefuseRedirect(endpoint, response);
+            PluginHttp.EnsureFinalHost(response, url);
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
@@ -291,11 +322,11 @@ internal sealed class ArcaApiClient : IArcaApi
 
             // No EnsureSuccessStatusCode: a gateway may answer a business outcome, such as an unknown order id, with
             // an HTTP failure status and a JSON body that names it. The body is the verdict when there is one.
-            var text = await response.Content.ReadAsStringAsync(ct);
+            var bytes = await _pluginHttp.ReadBoundedAsync(response, MaxResponseBytes, RequestTimeout, ct);
             JsonDocument doc;
             try
             {
-                doc = JsonDocument.Parse(text);
+                doc = JsonDocument.Parse(bytes);
             }
             catch (JsonException ex)
             {
@@ -325,17 +356,9 @@ internal sealed class ArcaApiClient : IArcaApi
 
             return doc;
         }
-        catch (HttpRequestException ex)
+        catch (PluginHttpException ex)
         {
-            throw new ArcaApiException(
-                ArcaFailureKind.Transport, $"{endpoint}: request to the gateway failed.", innerException: ex);
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            // The HTTP client's own timeout cancels the call without the caller asking; a cancellation
-            // the caller requested is left alone and propagates as such.
-            throw new ArcaApiException(
-                ArcaFailureKind.Transport, $"{endpoint}: the request to the gateway timed out.", innerException: ex);
+            throw ToApiException(endpoint, ex);
         }
     }
 }

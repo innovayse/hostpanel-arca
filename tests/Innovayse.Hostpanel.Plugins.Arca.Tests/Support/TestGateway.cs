@@ -43,6 +43,7 @@ internal static class TestGateway
         return new ArcaPaymentGateway(
             BuildConfig(overrides),
             logger ?? NullLogger<ArcaPaymentGateway>.Instance,
-            new HttpClient(handler));
+            new HttpClient(handler),
+            TimeProvider.System);
     }
 }
