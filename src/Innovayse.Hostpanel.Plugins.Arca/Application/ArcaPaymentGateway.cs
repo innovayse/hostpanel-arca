@@ -177,7 +177,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             ?? 0;
 
         // The gateway reports a total, not a per-refund record: reaching the earlier total plus this amount means it landed.
-        if (refundedMinor >= instruction.AlreadyRefundedMinor + instruction.AmountMinor)
+        if (refundedMinor >= checked(instruction.AlreadyRefundedMinor + instruction.AmountMinor))
         {
             _logger.LogInformation(
                 "Arca refund {RefundId} for gateway order {GatewayOrderId} skipped: {RefundedMinor} refunded covers {AlreadyRefundedMinor} before plus {AmountMinor}",
@@ -363,10 +363,11 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             return ArcaBank.Arca;
         }
 
-        // Enum.TryParse also accepts a number and a comma separated list, so the name is compared again: only a bank's
-        // own name selects it.
+        // Enum.TryParse also accepts a number and a comma separated list, so the value must be a defined bank and its
+        // name is compared again: only a bank's own name selects it.
         var name = value.Trim();
         if (Enum.TryParse<ArcaBank>(name, ignoreCase: true, out var bank)
+            && Enum.IsDefined(bank)
             && string.Equals(bank.ToString(), name, StringComparison.OrdinalIgnoreCase))
         {
             return bank;

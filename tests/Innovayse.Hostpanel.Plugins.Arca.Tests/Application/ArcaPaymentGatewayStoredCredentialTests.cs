@@ -153,8 +153,8 @@ public class ArcaPaymentGatewayStoredCredentialTests
     public async Task ChargeAsync_WhenTheGatewayDeposits_Succeeds()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Error(6));
+        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Registered);
         handler.EnqueueJson(PaymentAccepted);
         handler.EnqueueJson(ArcaSamples.Status(2, deposited: 250000));
@@ -166,7 +166,7 @@ public class ArcaPaymentGatewayStoredCredentialTests
         Assert.Equal(250000L, result.AmountMinor);
         Assert.Equal("051", result.Currency);
         Assert.Equal(5, handler.Requests.Count);
-        var lookup = handler.Requests[1];
+        var lookup = handler.Requests[0];
         Assert.EndsWith("getOrderStatusExtended.do", lookup.Uri.AbsoluteUri);
         var orderNumber = lookup.Form["orderNumber"];
         var register = handler.Requests[2];
@@ -180,18 +180,21 @@ public class ArcaPaymentGatewayStoredCredentialTests
         Assert.Equal("bind-1", payment.Form["bindingId"]);
     }
 
-    /// <summary>A repeat of a key that already charged answers that charge and never registers or pays a second order.</summary>
+    /// <summary>
+    /// A repeat of a key that already charged answers that charge and never registers or pays a second order, even when the
+    /// card was removed since, so the card list is not read.
+    /// </summary>
     [Fact]
     public async Task ChargeAsync_WhenTheKeyAlreadyCharged_AnswersTheEarlierChargeWithoutChargingAgain()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Status(2, deposited: 250000));
 
-        var result = await TestGateway.Create(handler).ChargeAsync(Charge(), CancellationToken.None);
+        var result = await TestGateway.Create(handler).ChargeAsync(Charge(methodRef: "bind-removed"), CancellationToken.None);
 
         Assert.Equal(StoredChargeOutcome.Succeeded, result.Outcome);
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(handler.Requests);
+        Assert.EndsWith("getOrderStatusExtended.do", handler.Requests[0].Uri.AbsoluteUri);
     }
 
     /// <summary>A charge the gateway has not settled is pending, never paid.</summary>
@@ -199,8 +202,8 @@ public class ArcaPaymentGatewayStoredCredentialTests
     public async Task ChargeAsync_WhenTheGatewayHasNotSettled_IsPending()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Error(6));
+        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Registered);
         handler.EnqueueJson(PaymentAccepted);
         handler.EnqueueJson(ArcaSamples.Status(0));
@@ -216,8 +219,8 @@ public class ArcaPaymentGatewayStoredCredentialTests
     public async Task ChargeAsync_WhenTheIssuerDeclines_IsDeclined()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Error(6));
+        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Registered);
         handler.EnqueueJson(PaymentAccepted);
         handler.EnqueueJson(ArcaSamples.Status(6));
@@ -232,8 +235,8 @@ public class ArcaPaymentGatewayStoredCredentialTests
     public async Task ChargeAsync_WhenThePaymentIsRefused_IsDeclinedAndLogsNoGatewayText()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Error(6));
+        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Registered);
         handler.EnqueueJson(ArcaSamples.Error(7));
         var log = new RecordingLogger<ArcaPaymentGateway>();
@@ -247,19 +250,23 @@ public class ArcaPaymentGatewayStoredCredentialTests
         Assert.DoesNotContain(log.Messages, m => m.Contains("bind-1", StringComparison.Ordinal));
     }
 
-    /// <summary>A charge that needs the payer to authenticate cannot finish unattended and is declined, without reading the order.</summary>
+    /// <summary>
+    /// A charge that needs the payer to authenticate answers the action required outcome with the order's payment page,
+    /// without reading the order.
+    /// </summary>
     [Fact]
-    public async Task ChargeAsync_WhenTheGatewayAsksForAuthentication_IsDeclined()
+    public async Task ChargeAsync_WhenTheGatewayAsksForAuthentication_AnswersActionRequiredWithThePaymentPage()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Error(6));
+        handler.EnqueueJson(Bindings);
         handler.EnqueueJson(ArcaSamples.Registered);
         handler.EnqueueJson("""{"errorCode":"0","acsUrl":"https://acs.example/3ds","paReq":"x"}""");
 
         var result = await TestGateway.Create(handler).ChargeAsync(Charge(), CancellationToken.None);
 
-        Assert.Equal(StoredChargeOutcome.Declined, result.Outcome);
+        Assert.Equal(StoredChargeOutcome.ActionRequired, result.Outcome);
+        Assert.Equal(ArcaSamples.FormUrl, result.ActionUrl);
         Assert.Equal(4, handler.Requests.Count);
     }
 
@@ -268,12 +275,31 @@ public class ArcaPaymentGatewayStoredCredentialTests
     public async Task ChargeAsync_WithAnotherClientsCard_ThrowsBeforeRegisteringAnOrder()
     {
         var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(ArcaSamples.Error(6));
         handler.EnqueueJson(Bindings);
 
         await Assert.ThrowsAsync<ArgumentException>(
             () => TestGateway.Create(handler).ChargeAsync(Charge(methodRef: "bind-other"), CancellationToken.None));
 
-        Assert.Single(handler.Requests);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    /// <summary>
+    /// A charge with no return address, which the host sends when it has no public origin, is declined and logged before the
+    /// gateway is called, because registering an order needs one.
+    /// </summary>
+    [Fact]
+    public async Task ChargeAsync_WithNoReturnAddress_IsDeclinedBeforeCallingTheGateway()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var log = new RecordingLogger<ArcaPaymentGateway>();
+
+        var result = await TestGateway.Create(handler, logger: log).ChargeAsync(
+            Charge(returnUrl: null), CancellationToken.None);
+
+        Assert.Equal(StoredChargeOutcome.Declined, result.Outcome);
+        Assert.Empty(handler.Requests);
+        Assert.Contains(log.Messages, m => m.Contains("no return address", StringComparison.Ordinal));
     }
 
     /// <summary>A return address that is not absolute https, and a currency the plugin does not offer, are refused before the gateway is called.</summary>
@@ -285,8 +311,6 @@ public class ArcaPaymentGatewayStoredCredentialTests
 
         await Assert.ThrowsAsync<ArgumentException>(
             () => gateway.ChargeAsync(Charge(returnUrl: "http://portal.example/return"), CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => gateway.ChargeAsync(Charge(returnUrl: null), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(
             () => gateway.ChargeAsync(Charge() with { Currency = "999" }, CancellationToken.None));
 

@@ -110,6 +110,8 @@ public class ArcaApiClientBindingTests
         Assert.False(refused.IsAccepted);
         Assert.True(challenged.RequiresAuthentication);
         Assert.False(challenged.IsAccepted);
+        Assert.True(challenged.NeedsPayer);
+        Assert.False(refused.NeedsPayer);
     }
 
     /// <summary>A status can be read by the merchant's order number.</summary>

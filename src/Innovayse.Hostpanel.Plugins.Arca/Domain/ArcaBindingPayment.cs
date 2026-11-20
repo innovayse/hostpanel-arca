@@ -12,4 +12,10 @@ internal sealed record ArcaBindingPayment(int ErrorCode, bool RequiresAuthentica
 {
     /// <summary>Gets a value indicating whether the gateway accepted the payment without asking for the payer.</summary>
     public bool IsAccepted => ErrorCode == (int)ArcaErrorCode.Success && !RequiresAuthentication;
+
+    /// <summary>
+    /// Gets a value indicating whether the gateway took the payment up to a 3-D Secure step, which the payer finishes on
+    /// the order's payment page.
+    /// </summary>
+    public bool NeedsPayer => ErrorCode == (int)ArcaErrorCode.Success && RequiresAuthentication;
 }

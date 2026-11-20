@@ -79,8 +79,11 @@ internal sealed class ArcaStoredCredentialService
     /// <summary>
     /// Charges a saved card. The order number is derived from the idempotency key, so a repeat of the same key first asks
     /// the gateway whether that order exists and answers its state instead of charging again. Otherwise the order is
-    /// registered for the client and paid with the card. A charge that needs the payer (a 3-D Secure step) cannot finish
-    /// unattended and is declined.
+    /// registered for the client and paid with the card. The earlier charge is looked up before the card is checked, so a
+    /// retry of a key that charged still answers that charge when the card was removed since. Registering an order needs
+    /// a return address, so a charge with none is declined before the gateway is called. A charge that needs the payer
+    /// (a 3-D Secure step) answers the action required outcome with the order's payment page; the host resolves the
+    /// settled outcome later with <see cref="FindChargeAsync"/>.
     /// </summary>
     /// <param name="instruction">The customer, method, amount, currency, invoice reference and idempotency key.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -88,7 +91,7 @@ internal sealed class ArcaStoredCredentialService
     /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
     /// The method is not one of the customer's cards, the currency is not one the plugin offers, the return address is
-    /// not an absolute https address, or the idempotency key is blank.
+    /// is present but not an absolute https address, or the idempotency key is blank.
     /// </exception>
     public async Task<StoredChargeResult> ChargeAsync(StoredChargeInstruction instruction, CancellationToken ct)
     {
@@ -99,19 +102,29 @@ internal sealed class ArcaStoredCredentialService
         }
 
         var returnUrl = instruction.ReturnUrl;
-        if (returnUrl is null || !ArcaReturnUrl.IsAllowed(returnUrl))
+        if (returnUrl is null)
+        {
+            // register.do needs a return address and the host sends none when it has no public origin configured. Nothing
+            // was sent to the gateway, so this is a refusal the host may rely on, not an unknown outcome.
+            _logger.LogWarning(
+                "Arca stored charge for invoice {Invoice} declined: the host sent no return address, which registering an order needs",
+                instruction.InvoiceReference);
+            return new StoredChargeResult(StoredChargeOutcome.Declined, null, null, null, null);
+        }
+
+        if (!ArcaReturnUrl.IsAllowed(returnUrl))
         {
             throw new ArgumentException("The return address must be an absolute https address.", nameof(instruction));
         }
 
         var orderNumber = ArcaOrderNumbers.FromIdempotencyKey(instruction.IdempotencyKey);
-        await RequireOwnBindingAsync(instruction.CustomerRef, instruction.MethodRef, ct);
-
         var earlier = await FindByOrderNumberAsync(orderNumber, ct);
         if (earlier.Found)
         {
             return ToResult(earlier);
         }
+
+        await RequireOwnBindingAsync(instruction.CustomerRef, instruction.MethodRef, ct);
 
         var order = await _api.RegisterAsync(
             new ArcaOrderRegistration(
@@ -125,13 +138,19 @@ internal sealed class ArcaStoredCredentialService
             ct);
 
         var payment = await _api.PayWithBindingAsync(order.OrderId, instruction.MethodRef, ct);
+        if (payment.NeedsPayer)
+        {
+            _logger.LogInformation(
+                "Arca stored charge for invoice {Invoice} needs the payer to authenticate", instruction.InvoiceReference);
+            return new StoredChargeResult(StoredChargeOutcome.ActionRequired, null, null, null, order.FormUrl);
+        }
+
         if (!payment.IsAccepted)
         {
             _logger.LogWarning(
-                "Arca stored charge for invoice {Invoice} was not accepted: error code {Code}, authentication needed {Authentication}",
+                "Arca stored charge for invoice {Invoice} was not accepted: error code {Code}",
                 instruction.InvoiceReference,
-                payment.ErrorCode,
-                payment.RequiresAuthentication);
+                payment.ErrorCode);
             return new StoredChargeResult(StoredChargeOutcome.Declined, null, null, null, null);
         }
 
