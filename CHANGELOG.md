@@ -4,6 +4,26 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-20
+
+### Added
+
+- Saved cards for renewals. The plugin implements the stored credential capability and declares `storedCredentials`. A payment that asks to save the card registers its order under the client reference as `clientId`, and the paid status reports the saved card with its binding id, the last four digits and the expiry. A later invoice is charged by registering an order under a number derived from the host's idempotency key, paying it with `paymentOrderBinding.do` and reading it back. The order number is the record of the charge, so a repeated key answers the earlier order and never charges twice. A refused payment is declined, and a 3-D Secure step answers the action required outcome with the order's payment page. `getBindings.do` lists a client's cards and `unBindCard.do` removes one. Removing, charging or choosing a card first checks it belongs to the client, because the gateway takes the binding id alone. A card cannot be saved on its own, only within a payment, so starting a standalone save is refused.
+- The order status can be read by the merchant's order number.
+
+### Changed
+
+- The bank setting is read with `Enum.TryParse`. Only a bank's own name selects it: a number, a number that names no bank or a comma separated list is refused.
+- A stored charge looks up an earlier charge with the same key before it checks the card, so a retry answers the earlier charge even if the card was removed in between.
+- A stored charge with no return address is declined and logged before the gateway is called, because registering an order needs one. The host sends none when it has no public origin configured, and before this change every such automatic charge failed with an unknown outcome.
+- The refund check adds the amounts already refunded and requested with overflow checking.
+- The gateway builds its client as the `IArcaApi` port, not the concrete client.
+- Reading an order status refuses every error code except success and an unknown order inside the client, so the gateway no longer repeats that check.
+
+### Not done
+
+- Pre authorization needs a capture contract in the SDK. The payment notification callback needs the gateway's signature format, which cannot be checked without a live account. An order expiry needs an expiry on the payment instruction in the SDK. The shared helpers, the new payment states and the merge of the ArCa and Inecobank gateways into one protocol implementation are decisions outside this change.
+
 ## [1.0.3]
 
 ### Changed

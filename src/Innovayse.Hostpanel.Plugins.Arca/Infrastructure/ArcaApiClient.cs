@@ -74,6 +74,11 @@ internal sealed class ArcaApiClient : IArcaApi
         fields[ArcaFields.ReturnUrl] = registration.ReturnUrl;
         fields[ArcaFields.Language] = ArcaLanguages.ToWire(registration.Language);
 
+        if (registration.ClientId is not null)
+        {
+            fields[ArcaFields.ClientId] = registration.ClientId;
+        }
+
         var description = SanitizeDescription(registration.Description);
         if (description is not null)
         {
@@ -112,14 +117,95 @@ internal sealed class ArcaApiClient : IArcaApi
 
     /// <inheritdoc/>
     /// <exception cref="ArcaApiException">
-    /// The call failed on the transport, the credentials were rejected, or the answer was unreadable: a status answer
-    /// that names no error code and no <c>orderStatus</c> says nothing about the order, so it is not a status.
+    /// The call failed on the transport, the credentials were rejected, the answer was unreadable (a status answer that
+    /// names no error code and no <c>orderStatus</c> says nothing about the order), or the gateway refused the question
+    /// with an error code other than an unknown order.
     /// </exception>
     public async Task<ArcaOrderStatus> GetOrderStatusAsync(string orderId, CancellationToken ct)
     {
         var fields = CredentialedFields();
         fields[ArcaFields.OrderId] = orderId;
+        return await ReadOrderStatusAsync(fields, ct);
+    }
 
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The status could not be read, as for <see cref="GetOrderStatusAsync"/>.</exception>
+    public async Task<ArcaOrderStatus> GetOrderStatusByNumberAsync(string orderNumber, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.OrderNumber] = orderNumber;
+        return await ReadOrderStatusAsync(fields, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The gateway refused the list or the call failed.</exception>
+    public async Task<IReadOnlyList<ArcaBinding>> GetBindingsAsync(string clientId, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.ClientId] = clientId;
+
+        using var doc = await PostAsync(ArcaEndpoints.GetBindings, fields, ct);
+        ThrowOnError(doc.RootElement, ArcaEndpoints.GetBindings);
+
+        var bindings = new List<ArcaBinding>();
+        if (doc.RootElement.TryGetProperty(ArcaFields.Bindings, out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                var bindingId = ArcaJson.GetString(item, ArcaFields.BindingId);
+                if (bindingId is not null)
+                {
+                    bindings.Add(new ArcaBinding(
+                        bindingId,
+                        ArcaJson.GetString(item, ArcaFields.MaskedPan),
+                        ArcaJson.GetString(item, ArcaFields.ExpiryDate)));
+                }
+            }
+        }
+
+        return bindings;
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The gateway refused to remove the card or the call failed.</exception>
+    public async Task UnbindCardAsync(string bindingId, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.BindingId] = bindingId;
+
+        using var doc = await PostAsync(ArcaEndpoints.UnbindCard, fields, ct);
+        RequireSuccess(doc.RootElement, ArcaEndpoints.UnbindCard);
+        _logger.LogInformation("Arca saved card removed");
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArcaApiException">The call failed on the transport or the answer was unreadable.</exception>
+    public async Task<ArcaBindingPayment> PayWithBindingAsync(string orderId, string bindingId, CancellationToken ct)
+    {
+        var fields = CredentialedFields();
+        fields[ArcaFields.MdOrder] = orderId;
+        fields[ArcaFields.BindingId] = bindingId;
+
+        using var doc = await PostAsync(ArcaEndpoints.PaymentOrderBinding, fields, ct);
+        var code = ReadErrorCode(doc.RootElement) ?? (int)ArcaErrorCode.Success;
+        if (code != (int)ArcaErrorCode.Success)
+        {
+            _logger.LogWarning("Arca {Endpoint} answered error code {Code}", ArcaEndpoints.PaymentOrderBinding, code);
+        }
+
+        return new ArcaBindingPayment(code, ArcaJson.GetString(doc.RootElement, ArcaFields.AcsUrl) is not null);
+    }
+
+    /// <summary>
+    /// Reads the status an order answers with: an unknown order is data, and any other error code is a refusal of the
+    /// question, which must not read as "unpaid".
+    /// </summary>
+    /// <param name="fields">The request fields naming the order.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The parsed status, a success or an unknown order.</returns>
+    /// <exception cref="ArcaApiException">The call failed, the answer was unreadable or named another error code.</exception>
+    private async Task<ArcaOrderStatus> ReadOrderStatusAsync(Dictionary<string, string> fields, CancellationToken ct)
+    {
         using var doc = await PostAsync(ArcaEndpoints.GetOrderStatusExtended, fields, ct);
         var root = doc.RootElement;
         var errorCode = ReadErrorCode(root);
@@ -134,14 +220,29 @@ internal sealed class ArcaApiClient : IArcaApi
         }
 
         var amounts = ArcaJson.GetObject(root, ArcaFields.PaymentAmountInfo);
-        return new ArcaOrderStatus(
+        var card = ArcaJson.GetObject(root, ArcaFields.CardAuthInfo);
+        var status = new ArcaOrderStatus(
             ErrorCode: errorCode ?? (int)ArcaErrorCode.Success,
             OrderStatus: orderStatus,
             AuthRefNum: ArcaJson.GetString(root, ArcaFields.AuthRefNum),
             AmountMinor: ArcaJson.GetLong(root, ArcaFields.Amount),
             DepositedMinor: ArcaJson.GetLong(amounts, ArcaFields.DepositedAmount),
             RefundedMinor: ArcaJson.GetLong(amounts, ArcaFields.RefundedAmount),
-            Currency: ArcaJson.GetString(root, ArcaFields.Currency));
+            Currency: ArcaJson.GetString(root, ArcaFields.Currency),
+            BindingId: ArcaJson.GetString(ArcaJson.GetObject(root, ArcaFields.BindingInfo), ArcaFields.BindingId),
+            MaskedPan: ArcaJson.GetString(card, ArcaFields.MaskedPan),
+            Expiration: ArcaJson.GetString(card, ArcaFields.Expiration));
+        if (status.IsSuccess || status.IsUnknownOrder)
+        {
+            return status;
+        }
+
+        // The gateway's own text is never read; the code is what an operator looks up.
+        _logger.LogWarning(
+            "Arca {Endpoint} answered error code {Code}", ArcaEndpoints.GetOrderStatusExtended, status.ErrorCode);
+        throw new ArcaApiException(
+            ArcaFailureKind.Gateway,
+            $"{ArcaEndpoints.GetOrderStatusExtended}: gateway error {status.ErrorCode.ToString(CultureInfo.InvariantCulture)}.");
     }
 
     /// <inheritdoc/>

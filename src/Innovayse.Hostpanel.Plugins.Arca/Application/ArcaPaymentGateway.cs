@@ -1,8 +1,8 @@
-using System.Globalization;
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
+using Hostpanel.Sdk.Plugins.StoredCredentials;
 using Innovayse.Hostpanel.Plugins.Arca.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Arca.Domain;
 using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
@@ -26,7 +26,7 @@ namespace Innovayse.Hostpanel.Plugins.Arca.Application;
 /// (<c>getOrderStatusExtended.do</c>), and only that answer decides whether the invoice is paid, never the parameters of
 /// the return address.
 /// </remarks>
-public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugin
+public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugin, IStoredCredentialPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "arca";
@@ -82,7 +82,9 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The return address is not an absolute https address.</exception>
+    /// <exception cref="ArgumentException">
+    /// The return address is not an absolute https address, or a payment that saves the card has no usable customer reference.
+    /// </exception>
     /// <exception cref="InvalidOperationException">A setting is missing or malformed.</exception>
     /// <exception cref="ArcaApiException">The gateway refused the order or the call failed.</exception>
     public async Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
@@ -98,6 +100,11 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
 
         var currency = ConfiguredCurrency()
             ?? throw new InvalidOperationException($"Arca: '{ArcaConfigKeys.Currency}' must be 051, 840, 978 or 643.");
+
+        // A payment that saves the card is registered under the client's id, which is what makes the gateway keep it.
+        var clientId = instruction.SavePaymentMethod
+            ? ArcaClientIds.FromClientReference(instruction.CustomerRef ?? string.Empty)
+            : null;
         var order = await CreateClient().RegisterAsync(
             new ArcaOrderRegistration(
                 instruction.OrderNumber,
@@ -105,7 +112,8 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
                 currency,
                 instruction.ReturnUrl,
                 instruction.Description,
-                PageLanguage(instruction.Language)),
+                PageLanguage(instruction.Language),
+                clientId),
             ct);
         return new PaymentSession(order.OrderId, order.FormUrl);
     }
@@ -114,7 +122,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
     /// <exception cref="ArcaApiException">The status could not be read, or the gateway refused the question.</exception>
     public async Task<GatewayPaymentStatus> GetStatusAsync(string gatewayOrderId, CancellationToken ct)
     {
-        var status = await ReadStatusAsync(CreateClient(), gatewayOrderId, ct);
+        var status = await CreateClient().GetOrderStatusAsync(gatewayOrderId, ct);
         return status.IsUnknownOrder
             ? ArcaStatusMapper.ToUnknownOrderStatus(status)
             : ArcaStatusMapper.ToGatewayStatus(status, gatewayOrderId);
@@ -155,7 +163,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         ArgumentOutOfRangeException.ThrowIfNegative(instruction.AlreadyRefundedMinor);
 
         var client = CreateClient();
-        var status = await ReadStatusAsync(client, instruction.GatewayOrderId, ct);
+        var status = await client.GetOrderStatusAsync(instruction.GatewayOrderId, ct);
         if (status.IsUnknownOrder)
         {
             throw new ArcaApiException(
@@ -169,7 +177,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             ?? 0;
 
         // The gateway reports a total, not a per-refund record: reaching the earlier total plus this amount means it landed.
-        if (refundedMinor >= instruction.AlreadyRefundedMinor + instruction.AmountMinor)
+        if (refundedMinor >= checked(instruction.AlreadyRefundedMinor + instruction.AmountMinor))
         {
             _logger.LogInformation(
                 "Arca refund {RefundId} for gateway order {GatewayOrderId} skipped: {RefundedMinor} refunded covers {AlreadyRefundedMinor} before plus {AmountMinor}",
@@ -199,7 +207,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
 
         var client = CreateClient();
-        var status = await ReadStatusAsync(client, gatewayOrderId, ct);
+        var status = await client.GetOrderStatusAsync(gatewayOrderId, ct);
 
         // An order the gateway does not know has nothing to void.
         if (status.IsUnknownOrder)
@@ -229,7 +237,7 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         {
             // The gateway refused. The order may have been reversed or settled since the status read, so ask once more
             // rather than guess; a transport failure or rejected credentials leave the outcome unknown and propagate.
-            var after = await ReadStatusAsync(client, gatewayOrderId, ct);
+            var after = await client.GetOrderStatusAsync(gatewayOrderId, ct);
             switch (after.Code)
             {
                 case ArcaOrderStatusCode.AuthorizationReversed:
@@ -246,32 +254,77 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
         }
     }
 
-    /// <summary>Reads an order's status and refuses any error code except success and an unknown order.</summary>
-    /// <param name="client">The API client.</param>
-    /// <param name="gatewayOrderId">The gateway's order id.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>A status that is either a success or an unknown order; callers check <see cref="ArcaOrderStatus.IsUnknownOrder"/>.</returns>
-    /// <exception cref="ArcaApiException">The call failed or the gateway answered any other error code.</exception>
-    private async Task<ArcaOrderStatus> ReadStatusAsync(IArcaApi client, string gatewayOrderId, CancellationToken ct)
+    /// <inheritdoc/>
+    /// <remarks>The gateway keeps no customer record: the client reference is the <c>clientId</c>, so no call is made.</remarks>
+    /// <exception cref="ArgumentException">The client reference is blank, too long or holds characters the gateway may not accept.</exception>
+    public Task<CredentialCustomerResult> EnsureCustomerAsync(CredentialCustomerContext context, CancellationToken ct)
     {
-        var status = await client.GetOrderStatusAsync(gatewayOrderId, ct);
-        if (status.IsSuccess || status.IsUnknownOrder)
-        {
-            return status;
-        }
+        ArgumentNullException.ThrowIfNull(context);
 
-        // The gateway's own text is never read; the code is what an operator looks up.
-        _logger.LogWarning(
-            "Arca {Endpoint} answered error code {Code}", ArcaEndpoints.GetOrderStatusExtended, status.ErrorCode);
-        throw new ArcaApiException(
-            ArcaFailureKind.Gateway,
-            $"{ArcaEndpoints.GetOrderStatusExtended}: gateway error {status.ErrorCode.ToString(CultureInfo.InvariantCulture)}.");
+        var clientId = ArcaClientIds.FromClientReference(context.ClientReference);
+        return Task.FromResult(new CredentialCustomerResult(clientId));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The gateway saves a card only while the payer pays for an order, never on its own, so a standalone save is not
+    /// possible. The host saves a card through <see cref="PaymentInstruction.SavePaymentMethod"/> on a payment.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">Always: the gateway cannot save a card without a payment.</exception>
+    public Task<SaveMethodSession> BeginSaveMethodAsync(SaveMethodContext context, CancellationToken ct)
+    {
+        throw new NotSupportedException("The gateway saves a card only within a payment, not on its own.");
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>No session is ever opened (see <see cref="BeginSaveMethodAsync"/>), so every session id is an abandoned one.</remarks>
+    public Task<SavedMethodResult> CompleteSaveMethodAsync(string sessionId, CancellationToken ct)
+    {
+        return Task.FromResult(new SavedMethodResult(false, null));
+    }
+
+    /// <inheritdoc/>
+    public async Task<StoredChargeResult> ChargeAsync(StoredChargeInstruction instruction, CancellationToken ct)
+    {
+        return await CreateStoredCredentialService().ChargeAsync(instruction, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<StoredChargeLookup> FindChargeAsync(string customerRef, string idempotencyKey, CancellationToken ct)
+    {
+        return await CreateStoredCredentialService().FindChargeAsync(customerRef, idempotencyKey, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<SavedMethod>> ListMethodsAsync(string customerRef, CancellationToken ct)
+    {
+        return await CreateStoredCredentialService().ListMethodsAsync(customerRef, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetDefaultMethodAsync(string customerRef, string methodRef, CancellationToken ct)
+    {
+        await CreateStoredCredentialService().SetDefaultMethodAsync(customerRef, methodRef, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task RemoveMethodAsync(string customerRef, string methodRef, CancellationToken ct)
+    {
+        await CreateStoredCredentialService().RemoveMethodAsync(customerRef, methodRef, ct);
+    }
+
+    /// <summary>Builds the stored card operations on a client made from the plugin's current settings.</summary>
+    /// <returns>The service.</returns>
+    /// <exception cref="InvalidOperationException">A required setting is missing, or the gateway address or a switch is malformed.</exception>
+    private ArcaStoredCredentialService CreateStoredCredentialService()
+    {
+        return new ArcaStoredCredentialService(CreateClient(), _logger, PageLanguage(null));
     }
 
     /// <summary>Builds an API client from the plugin's current settings.</summary>
-    /// <returns>The configured API client.</returns>
+    /// <returns>The configured API client, as the port the rest of the plugin depends on.</returns>
     /// <exception cref="InvalidOperationException">A required setting is missing, or the gateway address or a switch is malformed.</exception>
-    private ArcaApiClient CreateClient()
+    private IArcaApi CreateClient()
     {
         var environment = IsTestMode() ? ArcaEnvironment.Test : ArcaEnvironment.Live;
         var bank = ConfiguredBank();
@@ -310,12 +363,14 @@ public sealed class ArcaPaymentGateway : PaymentGatewayBase, IPaymentCancelPlugi
             return ArcaBank.Arca;
         }
 
-        foreach (var bank in Enum.GetValues<ArcaBank>())
+        // Enum.TryParse also accepts a number and a comma separated list, so the value must be a defined bank and its
+        // name is compared again: only a bank's own name selects it.
+        var name = value.Trim();
+        if (Enum.TryParse<ArcaBank>(name, ignoreCase: true, out var bank)
+            && Enum.IsDefined(bank)
+            && string.Equals(bank.ToString(), name, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(bank.ToString(), value.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return bank;
-            }
+            return bank;
         }
 
         throw new InvalidOperationException($"Arca: '{ArcaConfigKeys.Bank}' must be arca or custom.");

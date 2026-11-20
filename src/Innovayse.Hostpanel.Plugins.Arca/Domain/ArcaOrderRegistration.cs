@@ -9,10 +9,12 @@ namespace Innovayse.Hostpanel.Plugins.Arca.Domain;
 /// <param name="ReturnUrl">The absolute https address the gateway sends the payer back to.</param>
 /// <param name="Description">The free-form order description, or <see langword="null"/>; the client cleans it to the gateway's rules.</param>
 /// <param name="Language">The language of the payment page.</param>
+/// <param name="ClientId">The <c>clientId</c> to file the payer's card under so the gateway keeps it as a binding; null for a payment that does not save the card.</param>
 internal sealed record ArcaOrderRegistration(
     string OrderNumber,
     long AmountMinor,
     ArcaCurrency Currency,
     string ReturnUrl,
     string? Description,
-    ArcaLanguage Language);
+    ArcaLanguage Language,
+    string? ClientId = null);

@@ -60,7 +60,10 @@ internal static class ArcaStatusMapper
     /// <param name="status">The deposited status.</param>
     /// <param name="gatewayOrderId">The gateway's order id.</param>
     /// <param name="raw">The raw status text.</param>
-    /// <returns>Paid with the captured amount and currency, or pending when the answer lacks the captured amount or the currency.</returns>
+    /// <returns>
+    /// Paid with the captured amount and currency, or pending when the answer lacks the captured amount or the currency.
+    /// A card the gateway saved for the payer is reported as the saved method of the payment.
+    /// </returns>
     private static GatewayPaymentStatus Deposited(ArcaOrderStatus status, string gatewayOrderId, string raw)
     {
         // Paid needs the amount the gateway says it captured. The order amount is deliberately not a fallback: it is what
@@ -76,6 +79,7 @@ internal static class ArcaStatusMapper
             status.AuthRefNum ?? gatewayOrderId,
             raw,
             status.DepositedMinor,
-            ArcaCurrencies.ToNumeric(currency));
+            ArcaCurrencies.ToNumeric(currency),
+            status.BindingId is null ? null : ArcaCards.ToSavedMethod(status.BindingId, status.MaskedPan, status.Expiration, false));
     }
 }
