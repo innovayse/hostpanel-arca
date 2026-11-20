@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
+using Hostpanel.Sdk.Plugins.StoredCredentials;
 using Innovayse.Hostpanel.Plugins.Arca.Application;
 using Innovayse.Hostpanel.Plugins.Arca.Domain;
 using Innovayse.Hostpanel.Plugins.Arca.Domain.Enums;
@@ -60,6 +62,16 @@ public class PluginManifestTests
         Assert.Equal(typeof(ArcaPaymentGateway).FullName, ReadManifest().GetProperty("entryPoint").GetString());
         Assert.True(typeof(IPaymentPlugin).IsAssignableFrom(typeof(ArcaPaymentGateway)));
         Assert.True(typeof(IPaymentCancelPlugin).IsAssignableFrom(typeof(ArcaPaymentGateway)));
+    }
+
+    /// <summary>The manifest lists the stored credential capability exactly because the entry point implements it.</summary>
+    [Fact]
+    public void Manifest_DeclaresTheStoredCredentialCapabilityTheCodeImplements()
+    {
+        var capabilities = ReadManifest().GetProperty("capabilities").EnumerateArray().Select(c => c.GetString()).ToList();
+
+        Assert.Equal(new[] { PluginCapabilities.StoredCredentials }, capabilities);
+        Assert.True(typeof(IStoredCredentialPlugin).IsAssignableFrom(typeof(ArcaPaymentGateway)));
     }
 
     /// <summary>The manifest version equals the assembly version, which the release workflow also checks against the tag.</summary>

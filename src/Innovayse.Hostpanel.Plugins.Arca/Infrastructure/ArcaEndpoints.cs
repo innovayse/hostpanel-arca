@@ -17,4 +17,13 @@ internal static class ArcaEndpoints
 
     /// <summary>Reverses an order that is not settled.</summary>
     public const string Reverse = "reverse.do";
+
+    /// <summary>Lists the cards a client has saved.</summary>
+    public const string GetBindings = "getBindings.do";
+
+    /// <summary>Removes a saved card.</summary>
+    public const string UnbindCard = "unBindCard.do";
+
+    /// <summary>Pays a registered order with a saved card.</summary>
+    public const string PaymentOrderBinding = "paymentOrderBinding.do";
 }

@@ -13,6 +13,9 @@ namespace Innovayse.Hostpanel.Plugins.Arca.Domain;
 /// <param name="DepositedMinor">The amount captured in minor units, or <see langword="null"/> when the answer carried none.</param>
 /// <param name="RefundedMinor">The total refunded so far in minor units, or <see langword="null"/> when the answer carried none.</param>
 /// <param name="Currency">The currency as the gateway wrote it, or <see langword="null"/> when the answer carried none.</param>
+/// <param name="BindingId">The gateway's id of the binding the payment created or used (<c>bindingInfo.bindingId</c>), or <see langword="null"/> when there is none.</param>
+/// <param name="MaskedPan">The masked card number of the payment (<c>cardAuthInfo.maskedPan</c>), or <see langword="null"/>.</param>
+/// <param name="Expiration">The card expiry of the payment (<c>cardAuthInfo.expiration</c>), or <see langword="null"/>.</param>
 internal sealed record ArcaOrderStatus(
     int ErrorCode,
     int? OrderStatus,
@@ -20,7 +23,10 @@ internal sealed record ArcaOrderStatus(
     long? AmountMinor,
     long? DepositedMinor,
     long? RefundedMinor,
-    string? Currency)
+    string? Currency,
+    string? BindingId = null,
+    string? MaskedPan = null,
+    string? Expiration = null)
 {
     /// <summary>Gets a value indicating whether the gateway processed the request.</summary>
     public bool IsSuccess => ErrorCode == (int)ArcaErrorCode.Success;

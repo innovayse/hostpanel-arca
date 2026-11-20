@@ -50,4 +50,34 @@ internal static class ArcaFields
 
     /// <summary>Answer, inside the amount block: the total refunded.</summary>
     public const string RefundedAmount = "refundedAmount";
+
+    /// <summary>Request: the merchant's id for the client a saved card belongs to.</summary>
+    public const string ClientId = "clientId";
+
+    /// <summary>Request and answer: the gateway's id of a saved card.</summary>
+    public const string BindingId = "bindingId";
+
+    /// <summary>Request of <c>paymentOrderBinding.do</c>: the gateway's order id, which that operation calls <c>mdOrder</c>.</summary>
+    public const string MdOrder = "mdOrder";
+
+    /// <summary>Answer of <c>getBindings.do</c>: the list of saved cards.</summary>
+    public const string Bindings = "bindings";
+
+    /// <summary>Answer, in the list of saved cards and in the card block of an order: the masked card number.</summary>
+    public const string MaskedPan = "maskedPan";
+
+    /// <summary>Answer of <c>getBindings.do</c>: the expiry of a saved card.</summary>
+    public const string ExpiryDate = "expiryDate";
+
+    /// <summary>Answer of <c>paymentOrderBinding.do</c>: the address of a 3-D Secure step, when the gateway asks for one.</summary>
+    public const string AcsUrl = "acsUrl";
+
+    /// <summary>Answer of <c>getOrderStatusExtended.do</c>: the block naming the saved card the payment created or used.</summary>
+    public const string BindingInfo = "bindingInfo";
+
+    /// <summary>Answer of <c>getOrderStatusExtended.do</c>: the block describing the card of the payment.</summary>
+    public const string CardAuthInfo = "cardAuthInfo";
+
+    /// <summary>Answer, inside the card block: the card expiry.</summary>
+    public const string Expiration = "expiration";
 }

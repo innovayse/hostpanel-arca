@@ -41,6 +41,23 @@ Adding a preset is one value in `ArcaBank` and one pair of addresses in `ArcaBan
 | `RefundAsync(RefundInstruction)` | `refund.do` | The gateway has no idempotency key, so the order is read first and the refund is skipped, answering the order id, when the refunded total is at least `AlreadyRefundedMinor + AmountMinor`. Otherwise it is sent, so a smaller second partial refund goes through and only a retry is skipped. A status that cannot be read throws and nothing is refunded. |
 | `CancelPaymentAsync` | `reverse.do` | The order is read first. Registered, held or in 3-D Secure is reversed. Already reversed answers `AlreadyCancelled`. Deposited, refunded, declined or unknown answers `NotCancellable`. A refused reversal is followed by one more status read: reversed answers `AlreadyCancelled`, deposited, refunded, declined or unknown answers `NotCancellable`, and an order that is still open rethrows the refusal. |
 
+### Saved cards (`IStoredCredentialPlugin`, capability `storedCredentials`)
+
+The gateway files saved cards under a merchant chosen `clientId`. The plugin uses the host's client reference as that id, so
+creating a customer needs no call. The customer reference is the `clientId` and the method reference is the gateway's
+`bindingId`. Because `unBindCard.do` and `paymentOrderBinding.do` take the binding id alone, every remove, default and charge
+first lists the client's cards and refuses an id that is not one of them.
+
+| Host contract | Gateway operation | Notes |
+|---|---|---|
+| `CreatePaymentAsync` with `SavePaymentMethod` | `register.do` with `clientId` | The gateway keeps the card on that payment. A save request with no usable customer reference is refused before the gateway is called. |
+| `GetStatusAsync` | `getOrderStatusExtended.do` | A paid order whose answer carries `bindingInfo.bindingId` reports `SavedMethod`: the binding id as the reference, the last four digits of `cardAuthInfo.maskedPan` and the expiry from `cardAuthInfo.expiration`. |
+| `BeginSaveMethodAsync` | none | Refused (`NotSupportedException`): a card is saved only within a payment. `CompleteSaveMethodAsync` answers "not saved". |
+| `ListMethodsAsync` | `getBindings.do` | The client's saved cards. The gateway keeps no default, so the first one it lists is flagged as the default and `SetDefaultMethodAsync` only confirms the card is the client's. |
+| `RemoveMethodAsync` | `unBindCard.do` | |
+| `ChargeAsync` | `getOrderStatusExtended.do` by `orderNumber`, `register.do` with `clientId`, `paymentOrderBinding.do`, `getOrderStatusExtended.do` | The order number is derived from the idempotency key (`k` and 24 hex digits of its SHA-256), so it is the record of the charge: a key whose order exists answers that order and nothing is registered or paid again. The order is read with the same mapping as a hosted payment, so only a deposited order with an amount and a known currency succeeds. A refused payment, or one that asks for a 3-D Secure step (`acsUrl`), is declined. A call that fails leaves the outcome unknown and throws. The return address must be absolute https. |
+| `FindChargeAsync` | `getOrderStatusExtended.do` by `orderNumber` | Not found only when the gateway answers error code 6 for the key's order number. |
+
 Failures surface as one internal exception type that carries the kind (gateway, transport, unauthorized); the gateway error code, when there is one, is in the message text.
 The gateway's own message text and the credentials are never logged or put in a message. A redirect, or an answer that came
 from another address than the one posted to, is refused, because every call carries the credentials in its body.
@@ -61,7 +78,8 @@ credentials before going live:
 5. `reverse.do` is accepted for an order that is registered, held or in 3-D Secure, and refused for one that is already paid.
 6. Error code 6 means an unregistered order id. An answer with no `orderStatus` and no error code, or an HTTP failure with no
    error code, is a transport failure, never an unpaid order.
-7. Two-stage payments and stored cards are out of scope for 1.0.
+7. Pre authorization (`registerPreAuth.do`, `deposit.do`) needs a capture contract in the SDK and is out of scope.
+8. Saved cards, never run against the gateway: `register.do` with `clientId` makes the payment page offer to keep the card and `bindingInfo` and `cardAuthInfo` name it afterwards; `getBindings.do` answers `bindings` with `bindingId`, `maskedPan` and `expiryDate` (`YYYYMM`); `unBindCard.do` and `paymentOrderBinding.do` answer `errorCode` `0` on success; `paymentOrderBinding.do` takes the order as `mdOrder` and pays without the payer only when the bank enabled it for the merchant; `getOrderStatusExtended.do` accepts `orderNumber` instead of `orderId` and answers error code 6 for an unknown one; an order number of 25 characters is accepted. Each is in one place: `ArcaFields`, `ArcaCards`, `ArcaOrderNumbers`, `ArcaClientIds`.
 
 ## Install
 
@@ -86,8 +104,8 @@ texts in English, Russian and Armenian.
 
 ```
 src/Innovayse.Hostpanel.Plugins.Arca/
-  Domain/            currencies, languages, bank presets, address rules, order value types, enums
-  Application/       ArcaPaymentGateway (the entry point), ArcaStatusMapper, Interfaces/IArcaApi (the port)
+  Domain/            currencies, languages, bank presets, address rules, client ids, cards, order numbers, order value types, enums
+  Application/       ArcaPaymentGateway (the entry point), ArcaStatusMapper, ArcaStoredCredentialService, Interfaces/IArcaApi (the port)
   Infrastructure/    ArcaApiClient, endpoints, Configuration/, Exceptions/, Json/
   plugin.json        the manifest shipped in the package
   assets/icon.png    the plugin icon named by "icon" in plugin.json
