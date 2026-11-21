@@ -6,7 +6,7 @@ gateway: the bank preset, the test and live gateway addresses, the merchant user
 payer is sent to the bank's page, pays there and returns to the invoice; the plugin never sees a card number.
 
 It is built only against the published [`Hostpanel.Sdk`](https://www.nuget.org/packages/Hostpanel.Sdk) package (pinned to
-3.7.0) and installed into Hostpanel as a signed package. The manifest's `sdkVersion` of `1.0` is the contract level the host
+3.11.0) and installed into Hostpanel as a signed package. The manifest's `sdkVersion` of `1.0` is the contract level the host
 checks, not the version of the package.
 
 ## Settings
