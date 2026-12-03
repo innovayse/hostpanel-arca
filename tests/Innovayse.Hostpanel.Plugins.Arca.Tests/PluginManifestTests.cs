@@ -55,6 +55,16 @@ public class PluginManifestTests
         Assert.True(manifest.GetProperty("showInIntegrations").GetBoolean());
     }
 
+    /// <summary>The manifest names the SDK package it was built on and the first host release that handles the 3.19.0 contract.</summary>
+    [Fact]
+    public void Manifest_NamesTheSdkPackageAndTheHostThatHandlesIt()
+    {
+        var manifest = ReadManifest();
+
+        Assert.Equal("3.19.0", manifest.GetProperty("sdkPackageVersion").GetString());
+        Assert.Equal("0.12.0", manifest.GetProperty("minHostVersion").GetString());
+    }
+
     /// <summary>The entry point names a real type that implements the payment contract and the optional cancel capability.</summary>
     [Fact]
     public void Manifest_EntryPointIsThePaymentGateway()

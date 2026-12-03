@@ -231,7 +231,8 @@ internal sealed class ArcaApiClient : IArcaApi
             Currency: ArcaJson.GetString(root, ArcaFields.Currency),
             BindingId: ArcaJson.GetString(ArcaJson.GetObject(root, ArcaFields.BindingInfo), ArcaFields.BindingId),
             MaskedPan: ArcaJson.GetString(card, ArcaFields.MaskedPan),
-            Expiration: ArcaJson.GetString(card, ArcaFields.Expiration));
+            Expiration: ArcaJson.GetString(card, ArcaFields.Expiration),
+            ActionCode: ArcaJson.GetInt(root, ArcaFields.ActionCode));
         if (status.IsSuccess || status.IsUnknownOrder)
         {
             return status;

@@ -4,6 +4,26 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-03
+
+A minor release. The SDK moves from 3.11.0 to 3.19.0 and `minHostVersion` rises from 0.4.0 to 0.12.0, the first host release that reads the 3.19.0 contract. The manifest names the package it was built on as `sdkPackageVersion` 3.19.0.
+
+### Added
+
+- A declined payment carries the reason the gateway gives. `getOrderStatusExtended.do` answers an `actionCode` for the last attempt, and the plugin maps it to the SDK's `PaymentFailureReason` (insufficient funds, expired card, invalid card details, failed authentication, suspected fraud, limit exceeded, payment method not supported or blocked, processing error), so the client reads a localized message and no gateway text reaches them. A code the gateway's table does not list is a plain decline. A reversed or refunded order carries no reason, as nobody refused it.
+
+### Changed
+
+- The build checks the documentation of private and internal members, parameters and return values: the StyleCop documentation rules are on and fail the build, where the compiler alone checked public members. The other StyleCop rule families stay off.
+- Reversed and refunded orders stay `Declined`. The new `GatewayPaymentState.Reversed` is for a payment the gateway confirmed and later took back without a refund from the host (a charge-back), which `getOrderStatusExtended.do` does not report, and the SDK says a refund the host asked for stays `Declined`.
+
+### Not done
+
+- Pre authorization (`registerPreAuth.do`, `deposit.do`) and an order expiry (`sessionTimeoutSecs`, `expirationDate`) need a capture contract and an expiry on the payment instruction, which the SDK does not have in 3.19.0.
+- The payment notification callback is not built: the gateway's callback signature is not published in a form that can be checked here, and a callback needs the bank to switch it on for the merchant.
+- A `failUrl` is not sent. The gateway sends the payer to `returnUrl` for a failed payment too, and only the status read decides the invoice, so a second address would add nothing.
+- The Inecobank gateway is not a preset: its test and live addresses are not confirmed, and a plugin cannot carry a second plugin id.
+
 ## [1.2.0] - 2026-11-21
 
 A minor release; `minHostVersion` is unchanged and the SDK moves from 3.7.0 to 3.11.0.

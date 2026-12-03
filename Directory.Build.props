@@ -17,4 +17,10 @@
     <RepositoryUrl>https://github.com/innovayse/hostpanel-arca</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only the documentation rules of StyleCop are on (see .editorconfig): they make a missing summary on a private member,
+         a parameter or a return value fail the build, where CS1591 holds public members alone. -->
+    <PackageReference Include="StyleCop.Analyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
 </Project>

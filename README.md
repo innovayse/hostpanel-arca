@@ -6,7 +6,7 @@ gateway: the bank preset, the test and live gateway addresses, the merchant user
 payer is sent to the bank's page, pays there and returns to the invoice; the plugin never sees a card number.
 
 It is built only against the published [`Hostpanel.Sdk`](https://www.nuget.org/packages/Hostpanel.Sdk) package (pinned to
-3.11.0) and installed into Hostpanel as a signed package. The manifest's `sdkVersion` of `1.0` is the contract level the host
+3.19.0) and installed into Hostpanel as a signed package. The manifest's `sdkVersion` of `1.0` is the contract level the host
 checks, not the version of the package.
 
 ## Settings
@@ -78,7 +78,8 @@ credentials before going live:
 5. `reverse.do` is accepted for an order that is registered, held or in 3-D Secure, and refused for one that is already paid.
 6. Error code 6 means an unregistered order id. An answer with no `orderStatus` and no error code, or an HTTP failure with no
    error code, is a transport failure, never an unpaid order.
-7. Pre authorization (`registerPreAuth.do`, `deposit.do`) needs a capture contract in the SDK and is out of scope.
+7. Pre authorization (`registerPreAuth.do`, `deposit.do`) needs a capture contract in the SDK and is out of scope. An order expiry needs an expiry on the payment instruction in the SDK, and the payment notification callback needs a signature format that is not published.
+7a. `getOrderStatusExtended.do` answers an `actionCode` for a declined payment; the plugin maps it to the SDK's failure reasons (`ArcaDeclineReasons`) and treats a code outside the gateway's action code table as a plain decline.
 8. Saved cards, never run against the gateway: `register.do` with `clientId` makes the payment page offer to keep the card and `bindingInfo` and `cardAuthInfo` name it afterwards; `getBindings.do` answers `bindings` with `bindingId`, `maskedPan` and `expiryDate` (`YYYYMM`); `unBindCard.do` and `paymentOrderBinding.do` answer `errorCode` `0` on success; `paymentOrderBinding.do` takes the order as `mdOrder` and pays without the payer only when the bank enabled it for the merchant; `getOrderStatusExtended.do` accepts `orderNumber` instead of `orderId` and answers error code 6 for an unknown one; an order number of 25 characters is accepted. Each is in one place: `ArcaFields`, `ArcaCards`, `ArcaOrderNumbers`, `ArcaClientIds`.
 
 ## Install

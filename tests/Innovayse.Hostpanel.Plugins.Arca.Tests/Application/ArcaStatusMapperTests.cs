@@ -123,4 +123,15 @@ public class ArcaStatusMapperTests
         Assert.Equal(GatewayPaymentState.Declined, result.State);
         Assert.Equal("errorCode:6", result.RawStatus);
     }
+
+    /// <summary>A declined order carries the reason its action code gives; a reversed order carries none.</summary>
+    [Fact]
+    public void ToGatewayStatus_DeclinedWithActionCode_CarriesTheFailureReason()
+    {
+        var declined = new ArcaOrderStatus(0, 6, null, 250000, null, null, "051", ActionCode: 116);
+        var reversed = new ArcaOrderStatus(0, 3, null, 250000, null, null, "051", ActionCode: 116);
+
+        Assert.Equal(PaymentFailureReason.InsufficientFunds, ArcaStatusMapper.ToGatewayStatus(declined, OrderId).FailureReason);
+        Assert.Null(ArcaStatusMapper.ToGatewayStatus(reversed, OrderId).FailureReason);
+    }
 }

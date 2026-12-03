@@ -17,8 +17,9 @@ max_line_length = 120
 indent_size = 4
 
 # ── Documentation — every member, every project (see rules/documentation.md) ─────────────
-# CS1591 fails the build on a public member without a summary. Private members and tests are held by review: the SA rules
-# below do nothing until a StyleCop analyzer package is referenced, and this repository does not reference one.
+# CS1591 fails the build on a public member without a summary. The StyleCop documentation rules below do the same for
+# private and internal members, parameters and return values; the other StyleCop rule families are switched off, because
+# the style is held by the IDE rules and by review.
 dotnet_diagnostic.CS1591.severity = error
 
 # ── Braces on every block (see rules/code-style.md) ──────────────────────────────────────
@@ -33,7 +34,14 @@ csharp_indent_switch_labels = true
 csharp_indent_block_contents = true
 csharp_indent_braces = false
 
-# ── StyleCop: inert without the analyzer package (none is referenced); kept so adding it later changes nothing else ──
+# ── StyleCop: the documentation rules only (the analyzer package is referenced in Directory.Build.props) ──
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpacingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.ReadabilityRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.OrderingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.NamingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.MaintainabilityRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.LayoutRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.DocumentationRules.severity = none
 dotnet_diagnostic.SA1600.severity = error   # elements should be documented
 dotnet_diagnostic.SA1601.severity = error   # partial elements should be documented
 dotnet_diagnostic.SA1602.severity = error   # enumeration items should be documented

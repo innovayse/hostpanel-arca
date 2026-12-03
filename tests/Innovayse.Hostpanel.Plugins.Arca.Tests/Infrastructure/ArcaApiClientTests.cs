@@ -94,6 +94,18 @@ public class ArcaApiClientTests
         Assert.Equal("51", status.Currency);
     }
 
+    /// <summary>The action code of the last attempt is read, as a number or as text.</summary>
+    [Fact]
+    public async Task GetOrderStatusAsync_ReadsTheActionCode()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson("{\"errorCode\":\"0\",\"orderStatus\":6,\"actionCode\":\"116\",\"amount\":250000,\"currency\":\"051\"}");
+
+        var status = await CreateClient(handler).GetOrderStatusAsync(ArcaSamples.OrderId, CancellationToken.None);
+
+        Assert.Equal(116, status.ActionCode);
+    }
+
     /// <summary>An answer without any error code is a success for a status read, which is judged by its order status.</summary>
     [Fact]
     public async Task GetOrderStatusAsync_WithoutAnErrorCode_IsASuccess()
