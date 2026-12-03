@@ -26,7 +26,7 @@ internal static class ArcaStatusMapper
     /// <param name="gatewayOrderId">The gateway's order id, the transaction reference when the gateway gives no better one.</param>
     /// <returns>
     /// Paid for a deposited order with a captured amount and a known currency. Declined for a reversed, refunded or declined
-    /// order, which the host reads as a dead session. Pending for everything else, including a value the plugin does
+    /// order, which the host reads as a dead session; a declined one also carries the reason the action code gives. Pending for everything else, including a value the plugin does
     /// not know, so an unclear answer never releases goods.
     /// </returns>
     public static GatewayPaymentStatus ToGatewayStatus(ArcaOrderStatus status, string gatewayOrderId)
@@ -36,9 +36,14 @@ internal static class ArcaStatusMapper
         {
             case ArcaOrderStatusCode.Deposited:
                 return Deposited(status, gatewayOrderId, raw);
+            case ArcaOrderStatusCode.AuthorizationDeclined:
+                // Only a declined payment has a reason; a reversed or refunded order was not refused by anyone.
+                return new GatewayPaymentStatus(GatewayPaymentState.Declined, null, raw)
+                {
+                    FailureReason = ArcaDeclineReasons.FromActionCode(status.ActionCode),
+                };
             case ArcaOrderStatusCode.AuthorizationReversed:
             case ArcaOrderStatusCode.Refunded:
-            case ArcaOrderStatusCode.AuthorizationDeclined:
                 return new GatewayPaymentStatus(GatewayPaymentState.Declined, null, raw);
             default:
                 return new GatewayPaymentStatus(GatewayPaymentState.Pending, null, raw);

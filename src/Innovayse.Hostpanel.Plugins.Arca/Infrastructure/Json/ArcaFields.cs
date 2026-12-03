@@ -39,6 +39,9 @@ internal static class ArcaFields
     /// <summary>Answer: the order status.</summary>
     public const string OrderStatus = "orderStatus";
 
+    /// <summary>Answer: the action code of the last payment attempt, the reason a payment was declined.</summary>
+    public const string ActionCode = "actionCode";
+
     /// <summary>Answer: the authorization reference.</summary>
     public const string AuthRefNum = "authRefNum";
 

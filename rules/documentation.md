@@ -55,9 +55,9 @@ the README under "Assumptions to verify in the sandbox", not in a comment writte
 <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 ```
 
-`.editorconfig` sets `CS1591` (missing documentation on a public member) to an error. Members that are not public,
-and tests, are not checked by the build: a missing summary on one is found in review and sent back exactly like a
-missing one on a public member.
+`.editorconfig` sets `CS1591` (missing documentation on a public member) to an error, and the StyleCop documentation
+rules (`SA1600`, `SA1611`, `SA1615` and the others listed there) do the same for members that are not public, their
+parameters and their return values. The other StyleCop rule families are off.
 
 ## Editing an existing file
 
