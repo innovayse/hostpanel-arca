@@ -3,6 +3,8 @@
     <IsPackable>false</IsPackable>
     <RollForward>Major</RollForward>
     <IsTestProject>true</IsTestProject>
+    <!-- An async test method returns a Task that carries no value to document (SA1615). -->
+    <NoWarn>$(NoWarn);SA1615</NoWarn>
     <RootNamespace>Innovayse.Hostpanel.Plugins.Arca.Tests</RootNamespace>
   </PropertyGroup>
 
